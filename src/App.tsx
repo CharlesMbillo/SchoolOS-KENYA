@@ -1,0 +1,557 @@
+import { useEffect, useState } from 'react';
+import {
+  Bot,
+  Boxes,
+  Briefcase,
+  ClipboardCheck,
+  FileBarChart2,
+  FileSpreadsheet,
+  KeyRound,
+  Landmark,
+  LayoutDashboard,
+  Menu,
+  MessageSquare,
+  RotateCcw,
+  Settings,
+  Shield,
+  UserCheck,
+  UsersRound,
+  X,
+} from 'lucide-react';
+import { ApiClientError, apiFetch, setMemoryAuthToken } from './api/client';
+import { AccessVerificationView } from './components/AccessVerificationView';
+import { CoDriverDrawer } from './components/CoDriverDrawer';
+import { CommsQueueView, type CommsQueueTab } from './components/CommsQueueView';
+import { DashboardView, type QuickTarget } from './components/DashboardView';
+import { ExaminationView } from './components/ExaminationView';
+import { FinanceDsfcView, type FinanceTab } from './components/FinanceDsfcView';
+import { HrTransportView, type HrTransportTab } from './components/HrTransportView';
+import { ParentPortalView } from './components/ParentPortalView';
+import {
+  PresenceAcademicsView,
+  type PresenceSubTab,
+} from './components/PresenceAcademicsView';
+import { ProcurementStoresView } from './components/ProcurementStoresView';
+import { ReportsHubView, type ReportTab } from './components/ReportsHubView';
+import { SocGrcView, type SocGrcTab } from './components/SocGrcView';
+import { SystemSettingsView } from './components/SystemSettingsView';
+import type { AuthSession, PersonaOption, Tenant } from './types';
+
+type NavModule =
+  | 'dashboard'
+  | 'presence'
+  | 'exams'
+  | 'finance'
+  | 'procurement'
+  | 'hr_transport'
+  | 'comms_queue'
+  | 'parent_portal'
+  | 'access'
+  | 'settings'
+  | 'reports'
+  | 'soc_grc';
+
+const CORE_NAV_ITEMS: Array<{
+  id: NavModule;
+  label: string;
+  icon: typeof LayoutDashboard;
+}> = [
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { id: 'presence', label: 'Registration & Presence', icon: ClipboardCheck },
+  { id: 'exams', label: 'Examination', icon: FileSpreadsheet },
+  { id: 'finance', label: 'Finance & DSFC', icon: Landmark },
+  { id: 'procurement', label: 'Procurement & Stores', icon: Boxes },
+  { id: 'hr_transport', label: 'HR & Transport', icon: Briefcase },
+  { id: 'comms_queue', label: 'Communication & Queue', icon: MessageSquare },
+  { id: 'parent_portal', label: 'Parent Portal', icon: UsersRound },
+];
+
+const ADMIN_NAV_ITEMS: Array<{
+  id: NavModule;
+  label: string;
+  icon: typeof LayoutDashboard;
+}> = [
+  { id: 'access', label: 'Identity & Verification', icon: KeyRound },
+  { id: 'settings', label: 'System Settings', icon: Settings },
+  { id: 'reports', label: 'Reports Hub', icon: FileBarChart2 },
+  { id: 'soc_grc', label: 'SOC, GRC & Audit', icon: Shield },
+];
+
+const ALL_NAV_ITEMS = [...CORE_NAV_ITEMS, ...ADMIN_NAV_ITEMS];
+
+export default function App() {
+  const [activeNav, setActiveNav] = useState<NavModule>('dashboard');
+  const [presenceTab, setPresenceTab] = useState<PresenceSubTab>('attendance');
+  const [financeTab, setFinanceTab] = useState<FinanceTab>('dsfc');
+  const [hrTransportTab, setHrTransportTab] = useState<HrTransportTab>('hr');
+  const [commsQueueTab, setCommsQueueTab] = useState<CommsQueueTab>('comms');
+  const [reportTab, setReportTab] = useState<ReportTab>('overview');
+  const [socGrcTab, setSocGrcTab] = useState<SocGrcTab>('soc');
+
+  const [coDriverOpen, setCoDriverOpen] = useState(true);
+  const [tenants, setTenants] = useState<Tenant[]>([]);
+  const [personas, setPersonas] = useState<PersonaOption[]>([]);
+  const [session, setSession] = useState<AuthSession | null>(null);
+  const [bootError, setBootError] = useState<string | null>(null);
+  const [personaDrawerOpen, setPersonaDrawerOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [toast, setToast] = useState<{ msg: string; tone: 'info' | 'error' } | null>(null);
+
+  function notify(msg: string, tone: 'info' | 'error' = 'info') {
+    setToast({ msg, tone });
+  }
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 5000);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  // Ctrl+Space toggles School Co-Driver Drawer
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.ctrlKey && e.code === 'Space') {
+        e.preventDefault();
+        setCoDriverOpen((prev) => !prev);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  function handleQuickNavigate(target: QuickTarget) {
+    setActiveNav(target.nav);
+    if (target.nav === 'presence' && target.presenceTab) {
+      setPresenceTab(target.presenceTab);
+    } else if (target.nav === 'finance' && target.financeTab) {
+      setFinanceTab(target.financeTab);
+    } else if (target.nav === 'hr_transport' && target.subTab) {
+      setHrTransportTab(target.subTab);
+    } else if (target.nav === 'comms_queue' && target.subTab) {
+      setCommsQueueTab(target.subTab);
+    } else if (target.nav === 'reports' && target.reportTab) {
+      setReportTab(target.reportTab);
+    } else if (target.nav === 'soc_grc' && target.subTab) {
+      setSocGrcTab(target.subTab);
+    }
+  }
+
+  async function signInAs(userId?: string) {
+    try {
+      const authRes = await apiFetch<AuthSession>('/api/v1/auth/session', {
+        method: 'POST',
+        body: JSON.stringify({ userId }),
+      });
+      setMemoryAuthToken(authRes.token);
+      setSession(authRes);
+      if (authRes.user.role === 'PARENT') {
+        setActiveNav('parent_portal');
+      } else {
+        setActiveNav((prev) => (prev === 'parent_portal' ? 'dashboard' : prev));
+      }
+      setPersonaDrawerOpen(false);
+    } catch (err) {
+      const msg =
+        err instanceof ApiClientError
+          ? `${err.apiError.code}: ${err.apiError.message}`
+          : 'Failed to establish synthetic OIDC session.';
+      setBootError(msg);
+    }
+  }
+
+  useEffect(() => {
+    async function init() {
+      try {
+        const catalog = await apiFetch<{
+          tenants: Tenant[];
+          personas: PersonaOption[];
+        }>('/api/v1/auth/personas');
+        setTenants(catalog.tenants);
+        setPersonas(catalog.personas);
+        await signInAs(catalog.personas[0]?.id);
+      } catch (err) {
+        setBootError(
+          err instanceof Error ? err.message : 'Unable to connect to SchoolOS backend.'
+        );
+      }
+    }
+    void init();
+  }, []);
+
+  async function handleResetDemo() {
+    try {
+      await apiFetch('/api/v1/demo/reset', { method: 'POST' });
+      notify('Synthetic multi-tenant fixture reset to baseline.');
+      if (session) {
+        await signInAs(session.user.id);
+      }
+    } catch (err) {
+      const msg =
+        err instanceof ApiClientError
+          ? `${err.apiError.code}: ${err.apiError.message}`
+          : 'Reset failed.';
+      notify(msg, 'error');
+    }
+  }
+
+  if (bootError) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white border border-red-200 rounded-lg p-6 space-y-2">
+          <h1 className="text-base font-semibold text-red-800">
+            SchoolOS Kenya Startup Error
+          </h1>
+          <p className="text-sm text-slate-700">{bootError}</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!session) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="text-sm text-slate-600">
+          Initializing synthetic OIDC session &amp; tenant scope...
+        </div>
+      </div>
+    );
+  }
+
+  const activeNavMeta = ALL_NAV_ITEMS.find((n) => n.id === activeNav)!;
+
+  function renderNavButtons(closeMobile = false) {
+    return (
+      <div className="space-y-5">
+        <div className="space-y-1">
+          <div className="px-3 pb-1 text-[11px] font-mono text-slate-400">
+            School Operations
+          </div>
+          {CORE_NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeNav === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => {
+                  setActiveNav(item.id);
+                  if (closeMobile) setMobileNavOpen(false);
+                }}
+                className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md transition-colors text-left whitespace-nowrap ${
+                  isActive
+                    ? 'bg-slate-800 text-white'
+                    : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="space-y-1">
+          <div className="px-3 pb-1 text-[11px] font-mono text-slate-400">
+            Administration &amp; Reports
+          </div>
+          {ADMIN_NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeNav === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => {
+                  setActiveNav(item.id);
+                  if (closeMobile) setMobileNavOpen(false);
+                }}
+                className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md transition-colors text-left whitespace-nowrap ${
+                  isActive
+                    ? 'bg-slate-800 text-white'
+                    : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-screen overflow-hidden flex bg-slate-50 text-slate-900">
+      {/* Desktop Sidebar (256px) */}
+      <aside className="hidden lg:flex lg:flex-col lg:w-[256px] lg:shrink-0 bg-slate-900 text-slate-100 border-r border-slate-800">
+        <div className="px-5 py-4 border-b border-slate-800">
+          <div className="text-base font-bold tracking-tight text-white whitespace-nowrap">
+            SchoolOS Kenya
+          </div>
+          <div className="mt-1 text-xs text-slate-400 truncate">
+            {session.tenant.name}
+          </div>
+        </div>
+
+        <nav className="flex-1 px-3 py-4 overflow-y-auto">
+          {renderNavButtons(false)}
+        </nav>
+
+        <div className="p-4 border-t border-slate-800 space-y-2 text-xs">
+          <div className="text-slate-400">Signed-in Synthetic Persona</div>
+          <div className="font-medium text-white truncate">{session.user.fullName}</div>
+          <div className="font-mono text-slate-400 truncate">
+            {session.user.role} · {session.tenant.slug}
+          </div>
+          <button
+            onClick={() => setPersonaDrawerOpen(true)}
+            className="w-full mt-2 py-2 px-3 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-white rounded-md transition-colors"
+          >
+            Switch Tenant / Persona
+          </button>
+        </div>
+      </aside>
+
+      {/* Mobile Sidebar Drawer */}
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-slate-900/50"
+            onClick={() => setMobileNavOpen(false)}
+          />
+          <aside className="relative w-64 bg-slate-900 text-slate-100 flex flex-col z-50">
+            <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+              <span className="font-bold text-white">SchoolOS Kenya</span>
+              <button
+                onClick={() => setMobileNavOpen(false)}
+                className="text-slate-400 hover:text-white"
+                aria-label="Close navigation"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <nav className="flex-1 px-3 py-4 overflow-y-auto">
+              {renderNavButtons(true)}
+            </nav>
+          </aside>
+        </div>
+      )}
+
+      {/* Main Content Shell */}
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
+        <header className="bg-white border-b border-slate-200 px-4 lg:px-8 h-14 flex items-center justify-between gap-4 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              onClick={() => setMobileNavOpen(true)}
+              className="lg:hidden p-1.5 text-slate-600 hover:text-slate-900"
+              aria-label="Open menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="text-sm text-slate-500 truncate">
+              <span>{session.tenant.name}</span>
+              <span className="mx-2 text-slate-300">/</span>
+              <span className="font-semibold text-slate-900">
+                {activeNavMeta.label}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              onClick={() => setCoDriverOpen((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                coDriverOpen
+                  ? 'border-slate-900 bg-slate-900 text-white'
+                  : 'border-slate-300 text-slate-700 hover:bg-slate-50'
+              }`}
+              title="Toggle School Co-Driver (Ctrl+Space)"
+            >
+              <Bot className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Co-Driver</span>
+            </button>
+            <button
+              onClick={() => setPersonaDrawerOpen(true)}
+              className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium border border-slate-300 rounded-md text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+            >
+              <UserCheck className="w-3.5 h-3.5" />
+              <span>{session.user.roleLabel}</span>
+            </button>
+            <button
+              onClick={handleResetDemo}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-300 text-slate-700 rounded-md hover:bg-slate-50 whitespace-nowrap shrink-0"
+              title="Reset Synthetic Data"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Reset</span>
+            </button>
+          </div>
+        </header>
+
+        {toast && (
+          <div
+            className={`px-4 lg:px-8 py-2.5 text-xs font-medium border-b flex items-center justify-between gap-4 shrink-0 ${
+              toast.tone === 'error'
+                ? 'bg-red-50 text-red-800 border-red-200'
+                : 'bg-emerald-50 text-emerald-900 border-emerald-200'
+            }`}
+          >
+            <span>{toast.msg}</span>
+            <button
+              onClick={() => setToast(null)}
+              className="text-xs underline shrink-0"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        <div className="flex-1 overflow-y-auto">
+          <main className="p-4 lg:p-8 max-w-[1380px] w-full mx-auto">
+            {activeNav === 'dashboard' && (
+              <DashboardView
+                session={session}
+                coDriverOpen={coDriverOpen}
+                onToggleCoDriver={() => setCoDriverOpen((v) => !v)}
+                onNavigate={handleQuickNavigate}
+              />
+            )}
+            {activeNav === 'presence' && (
+              <PresenceAcademicsView
+                session={session}
+                initialTab={presenceTab}
+                onNotify={notify}
+              />
+            )}
+            {activeNav === 'exams' && (
+              <ExaminationView session={session} onNotify={notify} />
+            )}
+            {activeNav === 'finance' && (
+              <FinanceDsfcView
+                session={session}
+                initialTab={financeTab}
+                onNotify={notify}
+              />
+            )}
+            {activeNav === 'procurement' && (
+              <ProcurementStoresView session={session} onNotify={notify} />
+            )}
+            {activeNav === 'hr_transport' && (
+              <HrTransportView
+                session={session}
+                initialTab={hrTransportTab}
+                onNotify={notify}
+              />
+            )}
+            {activeNav === 'comms_queue' && (
+              <CommsQueueView
+                session={session}
+                initialTab={commsQueueTab}
+                onNotify={notify}
+              />
+            )}
+            {activeNav === 'parent_portal' && (
+              <ParentPortalView session={session} onNotify={notify} />
+            )}
+            {activeNav === 'access' && (
+              <AccessVerificationView session={session} onNotify={notify} />
+            )}
+            {activeNav === 'settings' && (
+              <SystemSettingsView session={session} onNotify={notify} />
+            )}
+            {activeNav === 'reports' && (
+              <ReportsHubView
+                session={session}
+                initialTab={reportTab}
+                onNotify={notify}
+              />
+            )}
+            {activeNav === 'soc_grc' && (
+              <SocGrcView
+                session={session}
+                initialTab={socGrcTab}
+                onNotify={notify}
+              />
+            )}
+          </main>
+        </div>
+
+        {/* Floating Quick Launcher when Co-Driver Drawer is Closed */}
+        {!coDriverOpen && (
+          <button
+            onClick={() => setCoDriverOpen(true)}
+            className="fixed bottom-5 right-5 z-30 inline-flex items-center gap-2 px-4 py-2.5 bg-slate-900 text-white text-xs font-medium rounded-md shadow-lg border border-slate-700 hover:bg-slate-800 transition-colors"
+          >
+            <Bot className="w-4 h-4 text-amber-400" />
+            <span>School Co-Driver</span>
+            <span className="font-mono text-[10px] text-slate-400">Ctrl+Space</span>
+          </button>
+        )}
+      </div>
+
+      {/* Collapsible Right-Side School Co-Driver Drawer */}
+      <CoDriverDrawer
+        session={session}
+        open={coDriverOpen}
+        onClose={() => setCoDriverOpen(false)}
+      />
+
+      {/* Synthetic OIDC Tenant & Persona Switcher Modal */}
+      {personaDrawerOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50">
+          <div className="bg-white border border-slate-200 rounded-lg max-w-2xl w-full max-h-[85vh] overflow-y-auto p-6 space-y-5">
+            <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">
+                  Switch Synthetic OIDC Persona &amp; Tenant Scope
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Test server-side RBAC, maker-checker segregation of duties, and strict tenant isolation across Acacia Ridge (Tenant A) and Coastline Prep (Tenant B).
+                </p>
+              </div>
+              <button
+                onClick={() => setPersonaDrawerOpen(false)}
+                className="text-slate-400 hover:text-slate-700"
+                aria-label="Close modal"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {tenants.map((t) => (
+              <div key={t.id} className="space-y-2">
+                <div className="text-xs font-semibold text-slate-900">
+                  {t.name} <span className="font-mono text-slate-500">({t.slug})</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {personas
+                    .filter((p) => p.tenantId === t.id)
+                    .map((p) => {
+                      const isCurrent = session.user.id === p.id;
+                      return (
+                        <button
+                          key={p.id}
+                          onClick={() => signInAs(p.id)}
+                          className={`text-left p-3 rounded-md border transition-colors ${
+                            isCurrent
+                              ? 'border-slate-900 bg-slate-50'
+                              : 'border-slate-200 hover:border-slate-400'
+                          }`}
+                        >
+                          <div className="text-xs font-semibold text-slate-900">
+                            {p.fullName}
+                          </div>
+                          <div className="text-[11px] font-mono text-slate-500 mt-0.5">
+                            {p.roleLabel} · {p.email}
+                          </div>
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
