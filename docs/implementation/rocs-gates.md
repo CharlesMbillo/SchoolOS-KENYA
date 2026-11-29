@@ -1,25 +1,33 @@
 # ROCS completeness gates (release-blocking)
 
-ROCS audit status: NOT RUN — database and workspace toolchain are not yet provisioned in this branch.
+ROCS status for this branch: **NOT RUN / NOT VERIFIED** until CI reports successful command output against the exact commit SHA.
 
-| Gate | Required evidence | Current status |
+| Gate | Required evidence | Current branch status |
 |---|---|---|
-| R — Requirements | D-1…D-8 approved; external spec versions pinned; traceability to tests | BLOCKED |
-| O — Operational architecture | API/worker entry points, transactional outbox relay, retry/dead-letter policy, health probes | NOT IMPLEMENTED |
-| C — Controls | FORCE RLS, no BYPASSRLS, tenant composite FKs, append-only triggers, PII redaction, CSRF/session controls | FOUNDATION MIGRATION ADDED; NOT EXECUTED |
-| S — Software verification | L1-L4 schema lints zero rows; cross-tenant 403/404; audit atomicity; boundary lint; golden files; build and integration tests | NOT RUN |
+| R — Requirements | D-1…D-8 recorded as approved internal decisions; external validation gates separately tracked; requirement-to-test traceability | Decision register corrected; full traceability/test coverage still incomplete |
+| O — Operational architecture | Trusted identity adapter, durable PostgreSQL repositories, transaction-local tenant context, transactional outbox relay, retry/dead-letter policy, real health probes | Production identity and application persistence NOT IMPLEMENTED; transaction helper is a contract foundation |
+| C — Controls | FORCE RLS, no BYPASSRLS, tenant-scoped relationships, append-only triggers, PII redaction, session/CSRF controls | Migrations 0001–0003 and executable schema assertions added; NOT VERIFIED until disposable PostgreSQL job passes |
+| S — Software verification | Auth policy tests, transaction helper tests, migration security tests, lint, build and integration tests | Tests and CI workflow added; NOT RUN until GitHub Actions evidence is available |
 
-## Mandatory database assertions
+## P0 mandatory verification
 
-Run as a migration/verification role against a disposable database, then rerun access tests as the non-owner application role:
+1. Synthetic persona listing/session issuance is inaccessible unless `ENABLE_DEMO_AUTH=true` outside production.
+2. Production rejects synthetic demo auth, requires a strong configured `SESSION_SECRET`, and refuses startup until a trusted identity adapter is injected.
+3. Application DB test role is not owner, superuser or `BYPASSRLS`.
+4. All protected relations have both row security and FORCE row security enabled.
+5. With tenant context unset, SELECT returns zero rows and tenant-owned writes fail.
+6. Tenant A cannot read or insert tenant B rows.
+7. UPDATE/DELETE on append-only audit/event relations fail with SQLSTATE 55000.
+8. Tenant context is transaction-local and rollback occurs on failed work.
+9. A domain write, audit insert and outbox insert must eventually commit or roll back atomically in the same repository transaction.
+10. PII canary values never appear in logs, telemetry, audit/outbox payloads or AI prompts.
 
-1. Every tenant-owned relation has `tenant_id NOT NULL`, `UNIQUE (tenant_id, id)`, and composite tenant foreign keys.
-2. All protected tables have `relrowsecurity = true` and `relforcerowsecurity = true`.
-3. The application role has neither ownership nor `BYPASSRLS`.
-4. With tenant context unset, SELECT returns zero rows and INSERT/UPDATE fails.
-5. A tenant-A session cannot read or mutate tenant-B rows, including through joins and referenced IDs.
-6. UPDATE and DELETE on append-only event tables fail with SQLSTATE 55000.
-7. A domain write, audit insert and outbox insert commit or roll back atomically in one transaction.
-8. PII canary values never appear in application logs, telemetry attributes, event payloads or AI prompts.
+## Safe execution
 
-Do not mark any gate PASS until the CI job publishes its command output and commit SHA.
+Run `bash scripts/test-postgres-security.sh` only against a **new disposable PostgreSQL database** with a migration/superuser connection. It applies migrations 0001–0003 and creates a fixed test role and fixture rows. Do not point it at production or any database with existing data.
+
+Do not mark any gate PASS until CI publishes successful command output and the exact commit SHA. This P0 test suite covers only the schema slice currently present; it does not certify the entire platform or future tenant-owned tables.
+
+## External validation
+
+The external gates in `docs/implementation/decision-register.md` remain OPEN. Passing internal CI does not close KEMIS, KNEC, curriculum/CBE, payment, privacy/legal, safeguarding or production pilot acceptance.

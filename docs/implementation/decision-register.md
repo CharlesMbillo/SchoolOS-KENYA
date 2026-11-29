@@ -1,34 +1,39 @@
-# Approved product decision register
+# SchoolOS Kenya — approved Product Owner decision register
 
 Status date: 2026-11-29  
-Authority: Product Owner decisions approved in the SchoolOS Kenya Architecture Baseline and Implementation Control Pack v1.1.
+Register authority: Product Owner-approved decisions D-1–D-8  
+Decision status: **APPROVED — INTERNAL PRODUCT BASELINE**  
+External validation: **OPEN where specified; no external approval is implied.**
 
-This register records approved internal product decisions. Approval is not government endorsement, statutory certification, provider approval, legal clearance, or proof that an implementation or external integration has passed validation.
+This register supersedes the stale decision mapping previously committed in this repository. The D-number meanings below are fixed and must not be reassigned. Approval establishes the internal product direction only; it does not establish government endorsement, regulatory compliance, provider certification, or permission to exchange live data.
 
-| ID | Approved decision | Implementation constraints | External validation state |
+| ID | Approved decision | Implementation constraints | External validation status |
 |---|---|---|---|
-| D-1 | Assessment frameworks are configurable and versioned. | Do not invent grading thresholds or descriptors. Preserve source, version, effective dates, publication and correction history. | OPEN — official CBE descriptors and assessment policy must be validated. |
-| D-2 | Senior-school pathways are STEM, Social Sciences, and Arts & Sports Science. | Model pathways and subject combinations as versioned catalogues. School preferences/evidence must remain distinct from national placement decisions. SchoolOS has no national placement authority. | OPEN — pathway, subject-combination and placement rules require authoritative validation. |
-| D-3 | Use a national-aligned curriculum catalogue with controlled school configuration. | Keep nationally sourced catalogue data distinct from school-level configurable delivery settings; version and date every change. | OPEN — curriculum catalogue/source validation remains required. |
-| D-4 | Use an immutable internal learner UUID and separately verified external identifiers. | Support duplicate review, guardian verification/linkage, enrolment lifecycle and correction/merge history without reusing internal IDs. | OPEN — external identifier lifecycle and authoritative identity rules require validation. |
-| D-5 | Provide a KEMIS adapter boundary; simulator only until official specifications and access are available. | Internal states and acknowledgements must never be represented as official KEMIS acceptance or status. | OPEN — official schema, access, transport, acknowledgement and correction rules. |
-| D-6 | Provide a KNEC adapter boundary; use synthetic fixtures until official specifications and access are available. | Do not infer or label an assumed CSV/export layout as an official KNEC format. | OPEN — official assessment exchange formats, code lists, signing and acceptance rules. |
-| D-7 | LPAM uses an authoritative roster, teacher-supervised registers, offline capture and discrepancy workflow. | No continuous learner tracking by default. Preserve event provenance, correction history, safeguarding and controlled offline data. | OPEN — safeguarding, attendance, device trust, retention and correction controls require validation. |
-| D-8 | Apply tenant isolation, RBAC, least privilege, privileged MFA where supported, maker/checker, immutable audit, privacy controls and AI advisory-only use for consequential actions. | Production identity must be trusted; tenant context must be server-derived; consequential decisions require authorised human disposition. | OPEN — privacy/legal, security assurance, operational RPO/RTO and production acceptance remain gates. |
+| D-1 | CBE assessment frameworks are configurable and versioned. | Preserve source evidence and effective dates; do not invent grading thresholds/descriptors; require controlled human approval before publication. | **OPEN** — verify current official assessment descriptors, interpretation and effective-date policy with the relevant education authorities. |
+| D-2 | Senior-school pathways are STEM, Social Sciences, and Arts & Sports Science. | Separate learner preference, evidence, subject requirements, school capacity and official placement. SchoolOS must not claim national placement authority. | **OPEN** — verify current official pathway, subject combination, accreditation and placement rules. |
+| D-3 | Provide a national-aligned curriculum catalogue with controlled school-level configuration. | Version catalogues and preserve source/effective-date provenance; school configuration must not silently alter national catalogue facts. | **OPEN** — verify catalogue content and updates against current authoritative curriculum sources. |
+| D-4 | Use an immutable internal learner UUID; maintain external identifiers as separately verified records. | Support duplicate review, guardian/authority verification, enrolment lifecycle and controlled merge/correction history. Never treat an unverified external identifier as authoritative. | **OPEN** — verify applicable identifier formats, lifecycle and official KEMIS mapping. |
+| D-5 | Provide a versioned KEMIS adapter boundary. | Implement canonical internal contracts and synthetic simulator fixtures only until official schemas, access, transport, validation and acknowledgement rules are supplied. Do not invent a live connector. | **OPEN** — official KEMIS technical specification, access and test facility required. |
+| D-6 | Provide a separate versioned KNEC adapter boundary. | Use synthetic fixtures until official formats and validation rules are supplied. Do not represent generic CSV output as an official KNEC exchange format. | **OPEN** — official KNEC exchange specifications, access and test evidence required. |
+| D-7 | LPAM uses teacher-supervised, event-based registers with offline capture and a neutral discrepancy workflow. | Preserve event provenance, actor, device/source, client and server times, idempotency and correction history. No continuous learner tracking by default. | **OPEN** — verify safeguarding, attendance policy, device controls, retention and correction requirements with qualified reviewers and participating schools. |
+| D-8 | Enforce tenant isolation, least privilege, auditability, maker/checker, privacy and human approval for consequential actions. | Use secure identity, tenant-scoped access, immutable audit evidence, controlled retention and governed AI. AI is advisory; it cannot autonomously decide consequential learner, financial or safeguarding outcomes. | **OPEN** — legal/DPO review, DPIA determination, retention/residency decisions, operational RPO/RTO and security acceptance remain required. |
 
-## External validation gates — remain open
+## External specification and assurance register
 
-- EV-01: CBE assessment frameworks, descriptors and curriculum.
-- EV-02: Senior-school pathways, subject combinations and placement boundaries.
-- EV-03: Learner identifiers, guardian/identity lifecycle and KEMIS.
-- EV-04: KNEC exchange specifications and acceptance.
-- EV-05: LPAM safeguarding, attendance and offline-device controls.
-- EV-06: Data protection, child-data safeguards, DPIA, lawful basis, retention and legal review.
-- EV-07: Payment-provider contracts, authentication, callbacks, settlement and accounting.
-- EV-08: Production security, resilience, backup/restore, RPO/RTO and release acceptance.
-
-No implementation task or internal approval closes an external validation gate. Gate closure requires recorded authoritative evidence, accountable reviewer, date, scope and approval.
+| Authority / provider | Status | Evidence required before production use |
+|---|---|---|
+| KEMIS | UNVERIFIED — OPEN | Current official schema, identifiers, transport, authentication, validation, acknowledgement, retry and correction rules; approved access/test environment. |
+| KNEC (including applicable assessment programmes) | UNVERIFIED — OPEN | Current official exchange layouts, code lists, validation, signing, submission and correction rules; approved test access. |
+| Curriculum / CBE authorities | UNVERIFIED — OPEN | Official curriculum catalogues, descriptors, grading interpretation, effective dates and pathway/subject rules. |
+| Safaricom Daraja | UNVERIFIED — OPEN | Merchant-approved API/version documents, credentials, callback authentication, idempotency, settlement and reversal contract. |
+| KCB Buni | UNVERIFIED — OPEN | Merchant integration pack, environment, authentication, callback, settlement and reversal contract. |
+| Kenyan privacy and child-data controls | LEGAL REVIEW REQUIRED — OPEN | Qualified counsel/DPO review of applicable law and guidance, lawful basis, child-data safeguards, DPIA, retention and cross-border transfer. |
+| Production operations | NOT ACCEPTED — OPEN | Security assessment, backups/restore, monitoring, incident response, support model, RPO/RTO and pilot authorisation. |
 
 ## Change control
 
-Changes to D-1–D-8 require an explicit Product Owner decision, a dated decision record and impact analysis. Engineering must not silently reinterpret or reopen these decisions.
+1. D-1–D-8 may only be changed through a documented Product Owner decision amendment with rationale, impact analysis and version history.
+2. Technical implementation must not reinterpret or renumber approved decisions.
+3. External validation gates are tracked separately and may only be closed with cited, versioned evidence and named reviewer approval.
+4. Synthetic data, simulator responses, internal tests and user-interface labels are not evidence of external approval.
+5. A release must fail closed when a required external specification or security acceptance gate is unresolved.

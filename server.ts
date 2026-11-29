@@ -14,7 +14,7 @@ import {
   verifySessionToken,
 } from './server/store.ts';
 import type { SyntheticUser } from './server/types.ts';
-import { assertProductionAuthenticationReady, isDemoAuthEnabled } from './server/auth/policy.ts';
+import { assertRuntimeSecurityConfig, isDemoAuthEnabled } from './server/security/auth-policy.ts';
 
 dotenv.config();
 
@@ -75,8 +75,8 @@ function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): voi
 }
 
 async function startServer() {
-  // The current store/session model is synthetic. Never expose it in production.
-  assertProductionAuthenticationReady();
+  // No production identity provider has been selected or wired. Fail closed.
+  assertRuntimeSecurityConfig(process.env, false);
   const app = express();
   app.use(express.json({ limit: '1mb' }));
 
@@ -117,7 +117,7 @@ async function startServer() {
 
   // Public catalog of synthetic OIDC test personas (no secrets, synthetic fixtures only)
   app.get('/api/v1/auth/personas', (_req, res) => {
-    if (!isDemoAuthEnabled()) {
+    if (!isDemoAuthEnabled(process.env)) {
       res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Demo authentication is disabled.' } });
       return;
     }
@@ -143,6 +143,10 @@ async function startServer() {
       return;
     }
     const authedReq = req as AuthedRequest;
+    if (!isDemoAuthEnabled(process.env)) {
+      res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Demo authentication is disabled.' } });
+      return;
+    }
     try {
       const { userId } = req.body as { userId?: string };
       const targetUser =
