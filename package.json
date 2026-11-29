@@ -13,7 +13,9 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test server/security/*.test.ts server/platform/*.test.ts packages/database/src/*.test.ts",
     "db:migrate": "tsx packages/database/src/migrate.ts",
-    "db:verify": "tsx packages/database/src/verify-role.ts"
+    "db:seed:oidc": "tsx packages/database/src/seed-oidc-tenant.ts",
+    "db:verify": "tsx packages/database/src/verify-role.ts",
+    "prod:preflight": "tsx scripts/preflight-prod.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",

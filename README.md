@@ -84,8 +84,20 @@ The server listens on `http://localhost:3000` (health probes at `/healthz` and `
 
 1. Provision a PostgreSQL 18 database and create `schoolos_migrator` and `schoolos_runtime` roles (`packages/database/README.md`).
 2. Run migrations `0001`–`0005` (`MIGRATION_DATABASE_URL=... npm run db:migrate`), grant `schoolos_app` to `schoolos_runtime`, and verify via `DATABASE_URL=... npm run db:verify`.
-3. Provision an active tenant in `platform.tenants` and user membership in `platform.tenant_memberships` matching your OIDC provider's `(oidc_issuer, oidc_subject)`.
-4. Configure environment variables (`SESSION_SECRET` >= 32 chars, `DATABASE_URL`, `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URI`, and `ENABLE_DEMO_AUTH=false`).
+3. Provision an active tenant in `platform.tenants` and user membership in `platform.tenant_memberships` matching your OIDC provider's `(oidc_issuer, oidc_subject)` using the RLS-scoped seeder:
+   ```bash
+   MIGRATION_DATABASE_URL="..." \
+   SEED_TENANT_KEY="kawangware-academy" \
+   SEED_OIDC_ISSUER="https://your-oidc-provider.example.com" \
+   SEED_OIDC_SUBJECT="<user-sub-claim>" \
+   SEED_USER_EMAIL="principal@school.ac.ke" \
+   SEED_USER_NAME="School Principal" \
+   SEED_ROLE_CODE="PRINCIPAL" \
+   SEED_RUNTIME_DB_ROLE="schoolos_runtime" \
+   npm run db:seed:oidc
+   ```
+   *(If seeding manually with SQL instead, note that `platform.tenants` and `platform.tenant_memberships` enforce `FORCE ROW LEVEL SECURITY`, requiring `SELECT set_config('app.tenant_id', '<tenant-uuid>', true)` inside the transaction and `jsonb` array casts such as `'[]'::jsonb`.)*
+4. Configure environment variables (`SESSION_SECRET` >= 32 chars, `DATABASE_URL`, `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URI`, and `ENABLE_DEMO_AUTH=false`), then run `npm run prod:preflight` before redeploying on Vercel.
 
 ---
 
@@ -98,7 +110,9 @@ The server listens on `http://localhost:3000` (health probes at `/healthz` and `
 | `npm run lint` / `npm run typecheck` | Run TypeScript static check (`tsc --noEmit`) |
 | `npm test` | Run security, OIDC adapter, tenant-transaction, and database transaction tests |
 | `npm run db:migrate` | Apply PostgreSQL migrations `0001`–`0005` via `MIGRATION_DATABASE_URL` |
+| `npm run db:seed:oidc` | Seed an active tenant + OIDC membership inside a transaction-scoped RLS context |
 | `npm run db:verify` | Verify least-privilege runtime DB role (`schoolos_app`, no `BYPASSRLS` / `SUPERUSER`) |
+| `npm run prod:preflight` | Verify `SESSION_SECRET`, live OIDC Discovery/JWKS, DB role privileges, and migrations `0001`–`0005` |
 | `bash scripts/test-postgres-security.sh` | Run disposable-DB RLS & append-only SQL assertions (`DATABASE_URL` required) |
 
 Automated CI workflows in `.github/workflows/p0-security.yml` and `.github/workflows/postgres-foundation.yml` enforce unit tests, TypeScript checks, Vite builds, PostgreSQL migration ordering, role privilege checks, and cross-tenant RLS isolation tests.
