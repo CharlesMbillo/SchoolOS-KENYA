@@ -7,6 +7,8 @@
 
 \set ON_ERROR_STOP on
 
+BEGIN;
+
 INSERT INTO platform.tenants (id, tenant_key, status)
 VALUES
   ('10000000-0000-4000-8000-000000000001', 'rls-test-a', 'ACTIVE'),
