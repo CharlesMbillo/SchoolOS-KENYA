@@ -30,8 +30,8 @@ export const schoolOsBoundaryConfig = {
 
 /**
  * Additional AST-level restriction required for modules/ai:
- * deny imports resolving to modules/*/repositories/**, modules/*/commands/**,
- * modules/*/outbox-publishers/**. AI may consume only approved read-model
+ * deny imports resolving to module repository, command, and outbox-publisher
+ * directories. AI may consume only approved read-model
  * interfaces exposed by platform/contracts. Enforce with a dedicated custom
  * rule or no-restricted-imports patterns in the final root config.
  */
