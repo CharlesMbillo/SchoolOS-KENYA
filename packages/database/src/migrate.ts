@@ -31,9 +31,12 @@ try {
         if (existing.rows[0].checksum !== checksum) throw new Error(`Applied migration checksum changed: ${name}`);
         continue;
       }
+      // Migration files are authored with explicit BEGIN/COMMIT. Strip those wrappers
+      // so the runner can atomically apply SQL and record its checksum together.
+      const transactionalSql = sql.replace(/^\\s*BEGIN\\s*;\\s*/i, '').replace(/\\s*COMMIT\\s*;\\s*$/i, '');
       await client.query('BEGIN');
       try {
-        await client.query(sql);
+        await client.query(transactionalSql);
         await client.query('INSERT INTO platform.schema_migrations(version, checksum) VALUES ($1, $2)', [name, checksum]);
         await client.query('COMMIT');
         process.stdout.write(`applied ${name}\\n`);
