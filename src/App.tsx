@@ -159,23 +159,49 @@ export default function App() {
     }
   }
 
-  useEffect(() => {
-    async function init() {
+  async function bootSession(cancelledRef?: { cancelled: boolean }) {
+    setBootError(null);
+    const maxAttempts = 4;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
         const catalog = await apiFetch<{
           tenants: Tenant[];
           personas: PersonaOption[];
         }>('/api/v1/auth/personas');
+        if (cancelledRef?.cancelled) return;
         setTenants(catalog.tenants);
         setPersonas(catalog.personas);
         await signInAs(catalog.personas[0]?.id);
+        return;
       } catch (err) {
-        setBootError(
-          err instanceof Error ? err.message : 'Unable to connect to SchoolOS backend.'
-        );
+        if (cancelledRef?.cancelled) return;
+        const isTransient =
+          !(err instanceof ApiClientError) ||
+          err.status === 502 ||
+          err.status === 503 ||
+          err.status === 504;
+        if (isTransient && attempt < maxAttempts) {
+          await new Promise((resolve) => setTimeout(resolve, attempt * 700));
+          continue;
+        }
+        const msg =
+          err instanceof ApiClientError
+            ? `${err.apiError.code}: ${err.apiError.message}`
+            : err instanceof Error
+              ? err.message
+              : 'Unable to connect to SchoolOS backend.';
+        setBootError(msg);
+        return;
       }
     }
-    void init();
+  }
+
+  useEffect(() => {
+    const ref = { cancelled: false };
+    void bootSession(ref);
+    return () => {
+      ref.cancelled = true;
+    };
   }, []);
 
   async function handleResetDemo() {
@@ -196,27 +222,38 @@ export default function App() {
 
   if (bootError) {
     const isDemoDisabled = bootError.toLowerCase().includes('demo authentication is disabled');
+    const isMissingBackend = bootError.startsWith('API_BACKEND_NOT_FOUND:');
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
         <div className="max-w-lg w-full bg-white border border-slate-200 rounded-lg p-6 space-y-4">
           <div>
             <div className="text-xs font-mono text-amber-700 font-semibold">
-              {isDemoDisabled ? 'AUTH BOUNDARY ENFORCED' : 'STARTUP CHECK FAILED'}
+              {isDemoDisabled
+                ? 'AUTH BOUNDARY ENFORCED'
+                : isMissingBackend
+                  ? 'BACKEND API NOT MOUNTED'
+                  : 'STARTUP CHECK FAILED'}
             </div>
             <h1 className="text-base font-semibold text-slate-900 mt-1">
               {isDemoDisabled
                 ? 'SchoolOS Kenya — Synthetic Demo Authentication Disabled'
-                : 'SchoolOS Kenya Startup Error'}
+                : isMissingBackend
+                  ? 'SchoolOS Kenya — Backend Server Required'
+                  : 'SchoolOS Kenya Startup Error'}
             </h1>
           </div>
           <p className="text-sm text-slate-700 leading-relaxed">
             {isDemoDisabled
               ? 'Synthetic persona login is opt-in outside production. Set ENABLE_DEMO_AUTH=true in your local .env file and restart the development server for non-production evaluation, or configure a trusted OIDC identity adapter for production.'
-              : bootError}
+              : isMissingBackend
+                ? 'This static frontend build cannot reach the SchoolOS Express API (/api/v1/auth/personas returned HTTP 404). Run the full-stack server ("npm run dev" or "npm start"), or configure VITE_API_BASE_URL to point to a running non-production backend. Production deployments require a trusted OIDC identity adapter and PostgreSQL.'
+                : bootError}
           </p>
           <div className="flex items-center gap-3 pt-1">
             <button
-              onClick={() => window.location.reload()}
+              onClick={() => {
+                void bootSession();
+              }}
               className="px-4 py-2 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800 whitespace-nowrap"
             >
               Retry Connection

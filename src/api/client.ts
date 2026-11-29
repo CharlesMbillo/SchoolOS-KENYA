@@ -22,6 +22,16 @@ export class ApiClientError extends Error {
   }
 }
 
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+
+function resolveApiUrl(path: string): string {
+  if (/^https?:\/\//i.test(path) || !API_BASE_URL) {
+    return path;
+  }
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  return `${API_BASE_URL}${normalizedPath}`;
+}
+
 export async function apiFetch<T>(
   path: string,
   options: RequestInit = {}
@@ -34,7 +44,7 @@ export async function apiFetch<T>(
     headers.set('Authorization', `Bearer ${memoryAuthToken}`);
   }
 
-  const res = await fetch(path, {
+  const res = await fetch(resolveApiUrl(path), {
     ...options,
     headers,
   });
@@ -44,8 +54,13 @@ export async function apiFetch<T>(
 
   if (!res.ok) {
     const errShape: ApiErrorShape = data?.error ?? {
-      code: `HTTP_${res.status}`,
-      message: res.statusText || 'Request failed',
+      code: res.status === 404 ? 'API_BACKEND_NOT_FOUND' : `HTTP_${res.status}`,
+      message:
+        res.status === 404
+          ? `Backend API endpoint ${path} was not found (HTTP 404). Ensure the Express server is running or set VITE_API_BASE_URL.`
+          : res.statusText
+            ? `HTTP ${res.status} (${res.statusText})`
+            : `HTTP ${res.status} error while calling ${path}`,
       correlationId: res.headers.get('x-correlation-id') || 'unknown',
     };
     throw new ApiClientError(res.status, errShape);

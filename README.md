@@ -78,6 +78,8 @@ npm run dev
 
 The server listens on `http://localhost:3000` (health probes at `/healthz` and `/readyz`).
 
+> **Static Hosting Note (e.g. Vercel):** Running `npm run build` produces static frontend assets in `dist/` only; `/api/v1/*` routes are served by `server.ts`. Static hosts without `server.ts` running (or without `VITE_API_BASE_URL` pointing to a running backend) will return HTTP `404` on `/api/v1/auth/personas`. Production runtime (`NODE_ENV=production`) intentionally blocks synthetic demo auth until a trusted OIDC adapter and PostgreSQL are connected.
+
 ---
 
 ## Scripts, Testing & CI Gates
@@ -87,7 +89,7 @@ The server listens on `http://localhost:3000` (health probes at `/healthz` and `
 | `npm run dev` | Start Express + Vite dev server on port `3000` |
 | `npm run build` | Build production frontend bundle (`vite build`) |
 | `npm run lint` / `npm run typecheck` | Run TypeScript static check (`tsc --noEmit`) |
-| `npm test` | Run security & tenant-transaction tests (`server/security/*.test.ts`, `server/platform/*.test.ts`) |
+| `npm test` | Run security, tenant-transaction, and database transaction tests (`server/security/*.test.ts`, `server/platform/*.test.ts`, `packages/database/src/*.test.ts`) |
 | `npm run db:migrate` | Apply PostgreSQL migrations `0001`–`0004` via `MIGRATION_DATABASE_URL` |
 | `npm run db:verify` | Verify least-privilege runtime DB role (`schoolos_app`, no `BYPASSRLS` / `SUPERUSER`) |
 | `bash scripts/test-postgres-security.sh` | Run disposable-DB RLS & append-only SQL assertions (`DATABASE_URL` required) |
