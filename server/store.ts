@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { resolveSessionSecret } from './security/auth-policy.ts';
 import { createSyntheticSeed, sha256Short, type SeedState } from './seed.ts';
 import type {
   AttendanceCode,
@@ -89,14 +90,16 @@ export interface SessionPayload {
   exp: number;
 }
 
-const SESSION_SECRET =
-  process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
-    ? process.env.SESSION_SECRET
-    : crypto.randomBytes(32).toString('hex');
+const DEVELOPMENT_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
+
+function getSessionSecret(): string {
+  // Resolve lazily because dotenv is loaded by the server entry point at startup.
+  return resolveSessionSecret(process.env, DEVELOPMENT_SESSION_SECRET);
+}
 
 export function signSessionToken(payload: SessionPayload): string {
   const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(body).digest('base64url');
+  const sig = crypto.createHmac('sha256', getSessionSecret()).update(body).digest('base64url');
   return `${body}.${sig}`;
 }
 
@@ -106,7 +109,7 @@ export function verifySessionToken(token: string): SessionPayload {
     throw new DomainError(401, 'TENANT_SCOPE_REQUIRED', 'Malformed bearer session token.');
   }
   const [body, sig] = parts;
-  const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(body).digest('base64url');
+  const expectedSig = crypto.createHmac('sha256', getSessionSecret()).update(body).digest('base64url');
   const sigBuf = Buffer.from(sig);
   const expBuf = Buffer.from(expectedSig);
   if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {

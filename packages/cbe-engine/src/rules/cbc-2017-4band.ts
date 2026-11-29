@@ -5,7 +5,7 @@ export const CBC_2017_4_BAND: VersionedRuleSet<CbcBand2017> = Object.freeze({
   ruleSetId: 'CBC-2017-4BAND',
   effectiveFrom: '2017-01-01',
   effectiveTo: null,
-  bands: Object.freeze(['EE', 'ME', 'AE', 'BE']),
+  bands: ['EE', 'ME', 'AE', 'BE'] as const,
   officialSourceRef: null,
   status: 'DRAFT_UNVERIFIED',
 });
