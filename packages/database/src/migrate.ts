@@ -22,7 +22,7 @@ try {
         applied_at timestamptz NOT NULL DEFAULT now()
       )
     `);
-    const names = (await readdir(root)).filter((name) => /^\\d+_[a-z0-9_-]+\\.sql$/.test(name)).sort();
+    const names = (await readdir(root)).filter((name) => /^\d+_[a-z0-9_-]+\.sql$/.test(name)).sort();
     for (const name of names) {
       const sql = await readFile(join(root, name), 'utf8');
       const checksum = createHash('sha256').update(sql).digest('hex');
@@ -33,13 +33,13 @@ try {
       }
       // Migration files are authored with explicit BEGIN/COMMIT. Strip those wrappers
       // so the runner can atomically apply SQL and record its checksum together.
-      const transactionalSql = sql.replace(/^\\s*BEGIN\\s*;\\s*/i, '').replace(/\\s*COMMIT\\s*;\\s*$/i, '');
+      const transactionalSql = sql.replace(/^\s*BEGIN\s*;\s*/i, '').replace(/\s*COMMIT\s*;\s*$/i, '');
       await client.query('BEGIN');
       try {
         await client.query(transactionalSql);
         await client.query('INSERT INTO platform.schema_migrations(version, checksum) VALUES ($1, $2)', [name, checksum]);
         await client.query('COMMIT');
-        process.stdout.write(`applied ${name}\\n`);
+        process.stdout.write(`applied ${name}\n`);
       } catch (error) {
         await client.query('ROLLBACK');
         throw error;
