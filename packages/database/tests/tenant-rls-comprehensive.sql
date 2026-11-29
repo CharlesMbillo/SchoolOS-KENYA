@@ -2,7 +2,7 @@
 -- Run as a privileged test harness with psql variables:
 --   psql "$TEST_DATABASE_URL" -v app_role=schoolos_app -f packages/database/tests/tenant-rls-comprehensive.sql
 -- Test database must be disposable. Seed fixture tenants as migration owner first.
-\\set ON_ERROR_STOP on
+\set ON_ERROR_STOP on
 BEGIN;
 INSERT INTO platform.tenants(id, tenant_key, status) VALUES
  ('10000000-0000-4000-8000-000000000001','sec-a','ACTIVE'),
