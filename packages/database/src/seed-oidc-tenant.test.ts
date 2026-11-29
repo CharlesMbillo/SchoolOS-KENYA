@@ -3,11 +3,19 @@ import test from 'node:test';
 import type { Pool } from 'pg';
 import { seedOidcTenantMembership } from './seed-oidc-tenant.ts';
 
-test('seedOidcTenantMembership sets app.tenant_id before inserting into FORCE RLS tables', async () => {
-  const queries: Array<{ sql: string; params?: unknown[] }> = [];
-  let released = false;
+const tenantId = '11111111-1111-4111-8111-111111111111';
+const baseInput = {
+  tenantId,
+  tenantKey: 'kawangware-academy',
+  oidcIssuer: 'https://accounts.example.com/',
+  oidcSubject: 'sub-principal-01',
+  email: 'principal@school.ac.ke',
+  fullName: 'School Principal',
+  roleCode: 'PRINCIPAL' as const,
+};
 
-  const mockPool = {
+function mockPool(queries: Array<{ sql: string; params?: unknown[] }>, released: { value: boolean }): Pool {
+  return {
     async query(sql: string, params?: unknown[]) {
       queries.push({ sql, params });
       return { rows: [], rowCount: 0 };
@@ -16,72 +24,60 @@ test('seedOidcTenantMembership sets app.tenant_id before inserting into FORCE RL
       return {
         async query(sql: string, params?: unknown[]) {
           queries.push({ sql, params });
-          if (sql.includes('RETURNING id')) {
-            return { rows: [{ id: params?.[0] }], rowCount: 1 };
-          }
+          if (sql.includes('INSERT INTO platform.tenants')) return { rows: [{ id: tenantId }], rowCount: 1 };
+          if (sql.includes('INSERT INTO platform.tenant_memberships')) return { rows: [{ id: params?.[0] }], rowCount: 1 };
           return { rows: [], rowCount: 1 };
         },
-        release() {
-          released = true;
-        },
+        release() { released.value = true; },
       };
     },
   } as unknown as Pool;
+}
 
-  const tenantId = '11111111-1111-4111-8111-111111111111';
-  const result = await seedOidcTenantMembership(mockPool, {
-    tenantId,
-    tenantKey: 'kawangware-academy',
-    oidcIssuer: 'https://accounts.example.com/',
-    oidcSubject: 'sub-principal-01',
-    email: 'principal@kawangware.ac.ke',
-    fullName: 'Dr. Wanjiku',
-    roleCode: 'PRINCIPAL',
+test('seeds tenant and JSONB membership in one transaction-local tenant scope', async () => {
+  const queries: Array<{ sql: string; params?: unknown[] }> = [];
+  const released = { value: false };
+  const result = await seedOidcTenantMembership(mockPool(queries, released), {
+    ...baseInput,
     schoolIds: ['school-01'],
+    assignedClassIds: ['class-01'],
     runtimeDbRole: 'schoolos_runtime',
   });
 
-  assert.equal(released, true);
+  assert.equal(released.value, true);
   assert.equal(result.tenantId, tenantId);
   assert.equal(result.oidcIssuer, 'https://accounts.example.com');
   assert.equal(result.runtimeRoleGranted, 'schoolos_runtime');
-
-  assert.match(queries[0].sql, /GRANT schoolos_app TO "schoolos_runtime"/);
-  assert.equal(queries[1].sql, 'BEGIN');
-  assert.equal(queries[2].sql, "SELECT set_config('app.tenant_id', $1, true)");
-  assert.deepEqual(queries[2].params, [tenantId]);
-  assert.match(queries[3].sql, /INSERT INTO platform\.tenants/);
-  assert.match(queries[4].sql, /INSERT INTO platform\.tenant_memberships/);
-  assert.equal(queries[4].params?.[8], '["school-01"]');
-  assert.equal(queries[5].sql, 'COMMIT');
+  assert.equal(queries[0].sql, 'BEGIN');
+  assert.equal(queries[1].sql, "SELECT set_config('app.tenant_id', $1, true)");
+  assert.deepEqual(queries[1].params, [tenantId]);
+  assert.match(queries[2].sql, /INSERT INTO platform\.tenants/);
+  assert.match(queries[3].sql, /INSERT INTO platform\.tenant_memberships/);
+  assert.equal(queries[3].params?.[8], '["school-01"]');
+  assert.equal(queries[4].sql, 'COMMIT');
+  assert.match(queries[5].sql, /GRANT schoolos_app TO "schoolos_runtime"/);
 });
 
-test('seedOidcTenantMembership rejects invalid role codes and unsafe runtime role names', async () => {
-  const mockPool = {} as Pool;
+test('rejects missing tenant UUID and invalid role before database access', async () => {
+  const pool = {} as Pool;
   await assert.rejects(
-    () =>
-      seedOidcTenantMembership(mockPool, {
-        tenantKey: 'test-school',
-        oidcIssuer: 'https://idp.example.com',
-        oidcSubject: 'sub-1',
-        email: 'admin@test.ke',
-        fullName: 'Admin User',
-        roleCode: 'SUPERUSER' as never,
-      }),
+    () => seedOidcTenantMembership(pool, { ...baseInput, tenantId: '' }),
+    /SEED_TENANT_ID/
+  );
+  await assert.rejects(
+    () => seedOidcTenantMembership(pool, { ...baseInput, roleCode: 'SUPERUSER' as never }),
     /Invalid SEED_ROLE_CODE/
   );
+});
 
+test('rejects unsafe runtime role names and non-HTTPS issuers', async () => {
+  const pool = {} as Pool;
   await assert.rejects(
-    () =>
-      seedOidcTenantMembership(mockPool, {
-        tenantKey: 'test-school',
-        oidcIssuer: 'https://idp.example.com',
-        oidcSubject: 'sub-1',
-        email: 'admin@test.ke',
-        fullName: 'Admin User',
-        roleCode: 'PRINCIPAL',
-        runtimeDbRole: 'bad; DROP TABLE tenants;--',
-      }),
-    /Invalid SEED_RUNTIME_DB_ROLE/
+    () => seedOidcTenantMembership(pool, { ...baseInput, runtimeDbRole: 'bad; DROP TABLE tenants;--' }),
+    /SEED_RUNTIME_DB_ROLE/
+  );
+  await assert.rejects(
+    () => seedOidcTenantMembership(pool, { ...baseInput, oidcIssuer: 'http://idp.example.com' }),
+    /HTTPS/
   );
 });
