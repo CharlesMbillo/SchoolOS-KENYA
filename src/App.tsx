@@ -177,9 +177,8 @@ export default function App() {
         if (cancelledRef?.cancelled) return;
         const isTransient =
           !(err instanceof ApiClientError) ||
-          err.status === 502 ||
-          err.status === 503 ||
-          err.status === 504;
+          (err.apiError.code !== 'PRODUCTION_STARTUP_BLOCKED' &&
+            (err.status === 502 || err.status === 503 || err.status === 504));
         if (isTransient && attempt < maxAttempts) {
           await new Promise((resolve) => setTimeout(resolve, attempt * 700));
           continue;
