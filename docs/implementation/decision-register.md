@@ -1,29 +1,34 @@
-# Architecture decision register — open gates
+# Approved product decision register
 
-Status date: 2026-11-29
+Status date: 2026-11-29  
+Authority: Product Owner decisions approved in the SchoolOS Kenya Architecture Baseline and Implementation Control Pack v1.1.
 
-The implementation request names D-1 through D-8 but does not include their decision text. The following entries deliberately remain open; assigning guessed decisions would create false assurance.
+This register records approved internal product decisions. Approval is not government endorsement, statutory certification, provider approval, legal clearance, or proof that an implementation or external integration has passed validation.
 
-| ID | Status | Required decision evidence | Blocks |
+| ID | Approved decision | Implementation constraints | External validation state |
 |---|---|---|---|
-| D-1 | OPEN — BLOCKING | Canonical tenant/school/campus hierarchy and tenancy boundary | M0/M1/M2 |
-| D-2 | OPEN — BLOCKING | Identity provider, OIDC claims, guardian identity/link verification and session lifecycle | M1/M2/M6 |
-| D-3 | OPEN — BLOCKING | CBE 2025 official grading-band descriptors, score interpretation and effective-date policy | M3/M5 |
-| D-4 | OPEN — BLOCKING | Senior Secondary pathway/subject combination rules and authoritative accreditation catalogue, including double/triple pathway meaning | M3/M5 |
-| D-5 | OPEN — BLOCKING | Official KEMIS/KNEC schemas, transport, signing, acknowledgement, retry and correction rules | M7 |
-| D-6 | OPEN — BLOCKING | Safaricom Daraja, KCB Buni and any USSD aggregator approved API versions, auth/signature, callback and settlement specifications | payment adapters |
-| D-7 | OPEN — BLOCKING | Offline attendance conflict policy, device trust, retention, safeguarding and correction workflow under ADR-013 | M4/M6 |
-| D-8 | OPEN — BLOCKING | Data residency, retention schedule, lawful basis/consent matrix, DPIA and operational RPO/RTO/security acceptance | M0/M2/M8/M10 |
+| D-1 | Assessment frameworks are configurable and versioned. | Do not invent grading thresholds or descriptors. Preserve source, version, effective dates, publication and correction history. | OPEN — official CBE descriptors and assessment policy must be validated. |
+| D-2 | Senior-school pathways are STEM, Social Sciences, and Arts & Sports Science. | Model pathways and subject combinations as versioned catalogues. School preferences/evidence must remain distinct from national placement decisions. SchoolOS has no national placement authority. | OPEN — pathway, subject-combination and placement rules require authoritative validation. |
+| D-3 | Use a national-aligned curriculum catalogue with controlled school configuration. | Keep nationally sourced catalogue data distinct from school-level configurable delivery settings; version and date every change. | OPEN — curriculum catalogue/source validation remains required. |
+| D-4 | Use an immutable internal learner UUID and separately verified external identifiers. | Support duplicate review, guardian verification/linkage, enrolment lifecycle and correction/merge history without reusing internal IDs. | OPEN — external identifier lifecycle and authoritative identity rules require validation. |
+| D-5 | Provide a KEMIS adapter boundary; simulator only until official specifications and access are available. | Internal states and acknowledgements must never be represented as official KEMIS acceptance or status. | OPEN — official schema, access, transport, acknowledgement and correction rules. |
+| D-6 | Provide a KNEC adapter boundary; use synthetic fixtures until official specifications and access are available. | Do not infer or label an assumed CSV/export layout as an official KNEC format. | OPEN — official assessment exchange formats, code lists, signing and acceptance rules. |
+| D-7 | LPAM uses an authoritative roster, teacher-supervised registers, offline capture and discrepancy workflow. | No continuous learner tracking by default. Preserve event provenance, correction history, safeguarding and controlled offline data. | OPEN — safeguarding, attendance, device trust, retention and correction controls require validation. |
+| D-8 | Apply tenant isolation, RBAC, least privilege, privileged MFA where supported, maker/checker, immutable audit, privacy controls and AI advisory-only use for consequential actions. | Production identity must be trusted; tenant context must be server-derived; consequential decisions require authorised human disposition. | OPEN — privacy/legal, security assurance, operational RPO/RTO and production acceptance remain gates. |
 
-## External specification verification register
+## External validation gates — remain open
 
-| Provider / authority | Current state | Required evidence before production |
-|---|---|---|
-| Safaricom Daraja | UNVERIFIED | Official product/API version docs, app credentials process, callback validation, idempotency and reversal semantics |
-| KCB Buni | UNVERIFIED | Official merchant integration pack, endpoint/environment details, authentication/signature, callback and settlement contract |
-| KEMIS | UNVERIFIED | Current official export schema, identifier lifecycle, transport, validation/acknowledgement and correction process |
-| KNEC (KPSEA/KJSEA/CBA) | UNVERIFIED | Current official assessment/export layouts, code lists, signing and submission acceptance rules |
-| USSD aggregator | UNVERIFIED / provider not selected | Named provider, official API/authentication/callback/charging specification |
-| Kenya regulatory controls | LEGAL REVIEW REQUIRED | Counsel/DPO review of current Data Protection Act 2019 obligations, ODPC guidance, child-data DPIA, retention and cross-border transfer controls |
+- EV-01: CBE assessment frameworks, descriptors and curriculum.
+- EV-02: Senior-school pathways, subject combinations and placement boundaries.
+- EV-03: Learner identifiers, guardian/identity lifecycle and KEMIS.
+- EV-04: KNEC exchange specifications and acceptance.
+- EV-05: LPAM safeguarding, attendance and offline-device controls.
+- EV-06: Data protection, child-data safeguards, DPIA, lawful basis, retention and legal review.
+- EV-07: Payment-provider contracts, authentication, callbacks, settlement and accounting.
+- EV-08: Production security, resilience, backup/restore, RPO/RTO and release acceptance.
 
-No production export, payment adapter or regulatory certification claim is made by this register.
+No implementation task or internal approval closes an external validation gate. Gate closure requires recorded authoritative evidence, accountable reviewer, date, scope and approval.
+
+## Change control
+
+Changes to D-1–D-8 require an explicit Product Owner decision, a dated decision record and impact analysis. Engineering must not silently reinterpret or reopen these decisions.
