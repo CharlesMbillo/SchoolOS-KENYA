@@ -1,29 +1,39 @@
-# Architecture decision register — open gates
+# SchoolOS Kenya — approved Product Owner decision register
 
-Status date: 2026-11-29
+Status date: 2026-11-29  
+Register authority: Product Owner-approved decisions D-1–D-8  
+Decision status: **APPROVED — INTERNAL PRODUCT BASELINE**  
+External validation: **OPEN where specified; no external approval is implied.**
 
-The implementation request names D-1 through D-8 but does not include their decision text. The following entries deliberately remain open; assigning guessed decisions would create false assurance.
+This register supersedes the stale decision mapping previously committed in this repository. The D-number meanings below are fixed and must not be reassigned. Approval establishes the internal product direction only; it does not establish government endorsement, regulatory compliance, provider certification, or permission to exchange live data.
 
-| ID | Status | Required decision evidence | Blocks |
+| ID | Approved decision | Implementation constraints | External validation status |
 |---|---|---|---|
-| D-1 | OPEN — BLOCKING | Canonical tenant/school/campus hierarchy and tenancy boundary | M0/M1/M2 |
-| D-2 | OPEN — BLOCKING | Identity provider, OIDC claims, guardian identity/link verification and session lifecycle | M1/M2/M6 |
-| D-3 | OPEN — BLOCKING | CBE 2025 official grading-band descriptors, score interpretation and effective-date policy | M3/M5 |
-| D-4 | OPEN — BLOCKING | Senior Secondary pathway/subject combination rules and authoritative accreditation catalogue, including double/triple pathway meaning | M3/M5 |
-| D-5 | OPEN — BLOCKING | Official KEMIS/KNEC schemas, transport, signing, acknowledgement, retry and correction rules | M7 |
-| D-6 | OPEN — BLOCKING | Safaricom Daraja, KCB Buni and any USSD aggregator approved API versions, auth/signature, callback and settlement specifications | payment adapters |
-| D-7 | OPEN — BLOCKING | Offline attendance conflict policy, device trust, retention, safeguarding and correction workflow under ADR-013 | M4/M6 |
-| D-8 | OPEN — BLOCKING | Data residency, retention schedule, lawful basis/consent matrix, DPIA and operational RPO/RTO/security acceptance | M0/M2/M8/M10 |
+| D-1 | CBE assessment frameworks are configurable and versioned. | Preserve source evidence and effective dates; do not invent grading thresholds/descriptors; require controlled human approval before publication. | **OPEN** — verify current official assessment descriptors, interpretation and effective-date policy with the relevant education authorities. |
+| D-2 | Senior-school pathways are STEM, Social Sciences, and Arts & Sports Science. | Separate learner preference, evidence, subject requirements, school capacity and official placement. SchoolOS must not claim national placement authority. | **OPEN** — verify current official pathway, subject combination, accreditation and placement rules. |
+| D-3 | Provide a national-aligned curriculum catalogue with controlled school-level configuration. | Version catalogues and preserve source/effective-date provenance; school configuration must not silently alter national catalogue facts. | **OPEN** — verify catalogue content and updates against current authoritative curriculum sources. |
+| D-4 | Use an immutable internal learner UUID; maintain external identifiers as separately verified records. | Support duplicate review, guardian/authority verification, enrolment lifecycle and controlled merge/correction history. Never treat an unverified external identifier as authoritative. | **OPEN** — verify applicable identifier formats, lifecycle and official KEMIS mapping. |
+| D-5 | Provide a versioned KEMIS adapter boundary. | Implement canonical internal contracts and synthetic simulator fixtures only until official schemas, access, transport, validation and acknowledgement rules are supplied. Do not invent a live connector. | **OPEN** — official KEMIS technical specification, access and test facility required. |
+| D-6 | Provide a separate versioned KNEC adapter boundary. | Use synthetic fixtures until official formats and validation rules are supplied. Do not represent generic CSV output as an official KNEC exchange format. | **OPEN** — official KNEC exchange specifications, access and test evidence required. |
+| D-7 | LPAM uses teacher-supervised, event-based registers with offline capture and a neutral discrepancy workflow. | Preserve event provenance, actor, device/source, client and server times, idempotency and correction history. No continuous learner tracking by default. | **OPEN** — verify safeguarding, attendance policy, device controls, retention and correction requirements with qualified reviewers and participating schools. |
+| D-8 | Enforce tenant isolation, least privilege, auditability, maker/checker, privacy and human approval for consequential actions. | Use secure identity, tenant-scoped access, immutable audit evidence, controlled retention and governed AI. AI is advisory; it cannot autonomously decide consequential learner, financial or safeguarding outcomes. | **OPEN** — legal/DPO review, DPIA determination, retention/residency decisions, operational RPO/RTO and security acceptance remain required. |
 
-## External specification verification register
+## External specification and assurance register
 
-| Provider / authority | Current state | Required evidence before production |
+| Authority / provider | Status | Evidence required before production use |
 |---|---|---|
-| Safaricom Daraja | UNVERIFIED | Official product/API version docs, app credentials process, callback validation, idempotency and reversal semantics |
-| KCB Buni | UNVERIFIED | Official merchant integration pack, endpoint/environment details, authentication/signature, callback and settlement contract |
-| KEMIS | UNVERIFIED | Current official export schema, identifier lifecycle, transport, validation/acknowledgement and correction process |
-| KNEC (KPSEA/KJSEA/CBA) | UNVERIFIED | Current official assessment/export layouts, code lists, signing and submission acceptance rules |
-| USSD aggregator | UNVERIFIED / provider not selected | Named provider, official API/authentication/callback/charging specification |
-| Kenya regulatory controls | LEGAL REVIEW REQUIRED | Counsel/DPO review of current Data Protection Act 2019 obligations, ODPC guidance, child-data DPIA, retention and cross-border transfer controls |
+| KEMIS | UNVERIFIED — OPEN | Current official schema, identifiers, transport, authentication, validation, acknowledgement, retry and correction rules; approved access/test environment. |
+| KNEC (including applicable assessment programmes) | UNVERIFIED — OPEN | Current official exchange layouts, code lists, validation, signing, submission and correction rules; approved test access. |
+| Curriculum / CBE authorities | UNVERIFIED — OPEN | Official curriculum catalogues, descriptors, grading interpretation, effective dates and pathway/subject rules. |
+| Safaricom Daraja | UNVERIFIED — OPEN | Merchant-approved API/version documents, credentials, callback authentication, idempotency, settlement and reversal contract. |
+| KCB Buni | UNVERIFIED — OPEN | Merchant integration pack, environment, authentication, callback, settlement and reversal contract. |
+| Kenyan privacy and child-data controls | LEGAL REVIEW REQUIRED — OPEN | Qualified counsel/DPO review of applicable law and guidance, lawful basis, child-data safeguards, DPIA, retention and cross-border transfer. |
+| Production operations | NOT ACCEPTED — OPEN | Security assessment, backups/restore, monitoring, incident response, support model, RPO/RTO and pilot authorisation. |
 
-No production export, payment adapter or regulatory certification claim is made by this register.
+## Change control
+
+1. D-1–D-8 may only be changed through a documented Product Owner decision amendment with rationale, impact analysis and version history.
+2. Technical implementation must not reinterpret or renumber approved decisions.
+3. External validation gates are tracked separately and may only be closed with cited, versioned evidence and named reviewer approval.
+4. Synthetic data, simulator responses, internal tests and user-interface labels are not evidence of external approval.
+5. A release must fail closed when a required external specification or security acceptance gate is unresolved.
