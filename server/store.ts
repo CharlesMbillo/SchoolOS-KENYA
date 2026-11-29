@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { resolveSessionSecret } from './security/auth-policy.ts';
 import { createSyntheticSeed, sha256Short, type SeedState } from './seed.ts';
 import type {
   AttendanceCode,
@@ -89,10 +90,10 @@ export interface SessionPayload {
   exp: number;
 }
 
-const SESSION_SECRET =
-  process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
-    ? process.env.SESSION_SECRET
-    : crypto.randomBytes(32).toString('hex');
+const SESSION_SECRET = resolveSessionSecret(
+  process.env,
+  crypto.randomBytes(32).toString('hex'),
+);
 
 export function signSessionToken(payload: SessionPayload): string {
   const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
