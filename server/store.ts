@@ -86,13 +86,14 @@ export interface SessionPayload {
   userId: string;
   tenantId: string;
   role: RoleCode;
+  authSource?: 'DEMO' | 'OIDC';
   iat: number;
   exp: number;
 }
 
 const DEVELOPMENT_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
 
-function getSessionSecret(): string {
+export function getSessionSecret(): string {
   // Resolve lazily because dotenv is loaded by the server entry point at startup.
   return resolveSessionSecret(process.env, DEVELOPMENT_SESSION_SECRET);
 }

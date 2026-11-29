@@ -33,16 +33,35 @@ VALUES
  ('a8000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','a9000000-0000-4000-8000-000000000001','aa000000-0000-4000-8000-000000000001','ab000000-0000-4000-8000-000000000001','PRESENT',1,'ac000000-0000-4000-8000-000000000001'),
  ('b8000000-0000-4000-8000-000000000002','20000000-0000-4000-8000-000000000002','b9000000-0000-4000-8000-000000000002','ba000000-0000-4000-8000-000000000002','bb000000-0000-4000-8000-000000000002','PRESENT',1,'bc000000-0000-4000-8000-000000000002')
 ON CONFLICT (id) DO NOTHING;
+INSERT INTO platform.tenant_memberships(id,tenant_id,oidc_issuer,oidc_subject,email,full_name,role_code,role_label)
+VALUES
+ ('ad000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','https://idp.test','sub-a','a@school.test','Member A','PRINCIPAL','Principal'),
+ ('bd000000-0000-4000-8000-000000000002','20000000-0000-4000-8000-000000000002','https://idp.test','sub-b','b@school.test','Member B','PRINCIPAL','Principal')
+ON CONFLICT (id) DO NOTHING;
 
 SET ROLE :"app_role";
 DO $$
 DECLARE n integer;
 BEGIN
   PERFORM set_config('app.tenant_id','',true);
+  PERFORM set_config('app.oidc_issuer','',true);
+  PERFORM set_config('app.oidc_subject','',true);
   SELECT count(*) INTO n FROM platform.tenants;
   IF n <> 0 THEN RAISE EXCEPTION 'No-context tenant catalogue leak: %',n; END IF;
   SELECT count(*) INTO n FROM platform.audit_logs;
   IF n <> 0 THEN RAISE EXCEPTION 'No-context audit leak: %',n; END IF;
+  SELECT count(*) INTO n FROM platform.tenant_memberships;
+  IF n <> 0 THEN RAISE EXCEPTION 'No-context membership leak: %',n; END IF;
+
+  -- Pre-tenant verified OIDC lookup may resolve only the matching subject's membership and tenant row.
+  PERFORM set_config('app.oidc_issuer','https://idp.test',true);
+  PERFORM set_config('app.oidc_subject','sub-a',true);
+  SELECT count(*) INTO n FROM platform.tenant_memberships;
+  IF n <> 1 THEN RAISE EXCEPTION 'Verified OIDC subject expected 1 membership, got %',n; END IF;
+  SELECT count(*) INTO n FROM platform.tenants;
+  IF n <> 1 THEN RAISE EXCEPTION 'Verified OIDC subject expected 1 tenant row, got %',n; END IF;
+  PERFORM set_config('app.oidc_issuer','',true);
+  PERFORM set_config('app.oidc_subject','',true);
 
   PERFORM set_config('app.tenant_id','10000000-0000-4000-8000-000000000001',true);
   SELECT count(*) INTO n FROM platform.tenants;
@@ -57,6 +76,8 @@ BEGIN
   IF n <> 1 THEN RAISE EXCEPTION 'Tenant A payment count expected 1, got %',n; END IF;
   SELECT count(*) INTO n FROM attendance.attendance_events;
   IF n <> 1 THEN RAISE EXCEPTION 'Tenant A attendance count expected 1, got %',n; END IF;
+  SELECT count(*) INTO n FROM platform.tenant_memberships;
+  IF n <> 1 THEN RAISE EXCEPTION 'Tenant A membership count expected 1, got %',n; END IF;
   IF EXISTS (SELECT 1 FROM platform.audit_logs WHERE tenant_id='20000000-0000-4000-8000-000000000002') THEN
     RAISE EXCEPTION 'Tenant A read Tenant B audit rows';
   END IF;

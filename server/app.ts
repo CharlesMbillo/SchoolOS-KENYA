@@ -1,23 +1,74 @@
 import crypto from 'node:crypto';
 import dotenv from 'dotenv';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import type { Pool } from 'pg';
+import {
+  getActiveMembershipById,
+  recordOidcAuditLogin,
+  resolveOidcMembership,
+} from '../packages/database/src/identity-repository.ts';
+import { createDatabasePool } from '../packages/database/src/pool.ts';
 import { generateGovernedAdvisory } from './gemini.ts';
 import {
   DomainError,
   fromCents,
+  getSessionSecret,
   signSessionToken,
   store,
   toCents,
   verifySessionToken,
 } from './store.ts';
-import type { SyntheticUser } from './types.ts';
+import type { RoleCode, SyntheticUser } from './types.ts';
 import { assertRuntimeSecurityConfig, isDemoAuthEnabled } from './security/auth-policy.ts';
+import {
+  loadOidcConfigFromEnv,
+  OidcIdentityAdapter,
+} from './security/oidc-adapter.ts';
 
 dotenv.config();
+
+const SESSION_COOKIE_NAME = 'schoolos_session';
+const OIDC_TX_COOKIE_NAME = 'schoolos_oidc_tx';
 
 interface AuthedRequest extends Request {
   correlationId: string;
   authUser?: SyntheticUser;
+  authTenantMeta?: { id: string; slug: string; name: string };
+}
+
+function parseCookies(cookieHeader: string | undefined): Record<string, string> {
+  if (!cookieHeader) return {};
+  const result: Record<string, string> = {};
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const rawVal = part.slice(idx + 1).trim();
+    try {
+      result[key] = decodeURIComponent(rawVal);
+    } catch {
+      result[key] = rawVal;
+    }
+  }
+  return result;
+}
+
+function buildCookieString(
+  name: string,
+  value: string,
+  options: { maxAge: number; path: string; isProd: boolean }
+): string {
+  const parts = [
+    `${name}=${encodeURIComponent(value)}`,
+    `Path=${options.path}`,
+    `Max-Age=${options.maxAge}`,
+    'HttpOnly',
+    'SameSite=Lax',
+  ];
+  if (options.isProd) {
+    parts.push('Secure');
+  }
+  return parts.join('; ');
 }
 
 function sendDomainError(
@@ -48,28 +99,85 @@ function sendDomainError(
   });
 }
 
-function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): void {
-  try {
-    const authHeader = req.header('authorization') || '';
-    const match = /^Bearer\s+(.+)$/i.exec(authHeader);
-    if (!match) {
-      throw new DomainError(
-        401,
-        'TENANT_SCOPE_REQUIRED',
-        'Missing Authorization: Bearer session token.'
-      );
-    }
-    const payload = verifySessionToken(match[1].trim());
-    req.authUser = store.getActiveUser(payload.userId, payload.tenantId);
-    next();
-  } catch (err) {
-    sendDomainError(res, err, req.correlationId);
-  }
-}
-
 export function createApiApp(): express.Express {
-  // No production identity provider has been selected or wired. Fail closed.
-  assertRuntimeSecurityConfig(process.env, false);
+  const isProd = process.env.NODE_ENV === 'production';
+  const oidcConfig = loadOidcConfigFromEnv(process.env);
+  const oidcRuntime: { adapter: OidcIdentityAdapter; pool: Pool } | null = oidcConfig
+    ? {
+        adapter: new OidcIdentityAdapter(oidcConfig),
+        pool: createDatabasePool(),
+      }
+    : null;
+
+  // Fail closed in production unless SESSION_SECRET, OIDC adapter, and PostgreSQL pool are configured.
+  assertRuntimeSecurityConfig(process.env, Boolean(oidcRuntime));
+
+  const requireAuth: express.RequestHandler = (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): void => {
+    const authedReq = req as AuthedRequest;
+    void (async () => {
+      try {
+        const authHeader = req.header('authorization') || '';
+        const bearerMatch = /^Bearer\s+(.+)$/i.exec(authHeader);
+        const cookies = parseCookies(req.header('cookie'));
+        const rawToken = bearerMatch?.[1]?.trim() || cookies[SESSION_COOKIE_NAME];
+
+        if (!rawToken) {
+          throw new DomainError(
+            401,
+            'TENANT_SCOPE_REQUIRED',
+            'Missing authenticated session token or cookie.'
+          );
+        }
+
+        const payload = verifySessionToken(rawToken);
+        if (payload.authSource === 'OIDC') {
+          if (!oidcRuntime) {
+            throw new DomainError(401, 'TENANT_SCOPE_REQUIRED', 'OIDC identity adapter unavailable.');
+          }
+          const membership = await getActiveMembershipById(
+            oidcRuntime.pool,
+            payload.tenantId,
+            payload.userId
+          );
+          if (!membership) {
+            throw new DomainError(401, 'TENANT_SCOPE_REQUIRED', 'Active PostgreSQL tenant membership required.');
+          }
+          authedReq.authUser = {
+            id: membership.userId,
+            tenantId: membership.tenantId,
+            oidcSubject: membership.oidcSubject,
+            email: membership.email,
+            fullName: membership.fullName,
+            role: membership.role as RoleCode,
+            roleLabel: membership.roleLabel,
+            schoolIds: membership.schoolIds,
+            assignedClassIds: membership.assignedClassIds,
+            assignedServicePointIds: [],
+            linkedLearnerIds: membership.linkedLearnerIds,
+            status: 'ACTIVE',
+          };
+          authedReq.authTenantMeta = {
+            id: membership.tenantId,
+            slug: membership.tenantSlug,
+            name: membership.tenantName,
+          };
+        } else {
+          if (!isDemoAuthEnabled(process.env)) {
+            throw new DomainError(401, 'TENANT_SCOPE_REQUIRED', 'Synthetic demo sessions are disabled.');
+          }
+          authedReq.authUser = store.getActiveUser(payload.userId, payload.tenantId);
+        }
+        next();
+      } catch (err) {
+        sendDomainError(res, err, authedReq.correlationId);
+      }
+    })();
+  };
+
   const app = express();
   app.use(express.json({ limit: '1mb' }));
 
@@ -97,7 +205,8 @@ export function createApiApp(): express.Express {
     res.json({
       status: 'ready',
       checks: {
-        authoritativeStore: 'up',
+        authoritativeStore: oidcRuntime ? 'postgres-identity-and-audit' : 'synthetic-memory',
+        identityAdapter: oidcRuntime ? 'oidc-pkce-jwks' : 'demo-only',
         outboxPipeline: 'up',
         syntheticPolicy: 'enforced',
         aiKeyConfigured: Boolean(
@@ -106,6 +215,162 @@ export function createApiApp(): express.Express {
         ),
       },
     });
+  });
+
+  // Auth mode discovery (safe public metadata, never leaks secrets)
+  app.get('/api/v1/auth/mode', (_req, res) => {
+    const demoEnabled = isDemoAuthEnabled(process.env);
+    res.json({
+      mode: oidcRuntime ? 'OIDC' : demoEnabled ? 'DEMO' : 'BLOCKED',
+      oidcConfigured: Boolean(oidcRuntime),
+      demoAuthEnabled: demoEnabled,
+      persistenceMode: oidcRuntime
+        ? 'POSTGRES_IDENTITY_AND_AUDIT_WITH_PROTOTYPE_DOMAIN'
+        : 'IN_MEMORY_PROTOTYPE',
+    });
+  });
+
+  // Real OIDC Authorization Code + PKCE flow backed by PostgreSQL tenant_memberships
+  app.get('/api/v1/auth/oidc/login', async (req: Request, res: Response) => {
+    const authedReq = req as AuthedRequest;
+    if (!oidcRuntime) {
+      res.status(404).json({
+        error: { code: 'OIDC_NOT_CONFIGURED', message: 'OIDC identity adapter is not configured.' },
+      });
+      return;
+    }
+    try {
+      const { authorizationUrl, signedTxCookie } =
+        await oidcRuntime.adapter.createAuthorizationRequest(getSessionSecret());
+      res.setHeader(
+        'Set-Cookie',
+        buildCookieString(OIDC_TX_COOKIE_NAME, signedTxCookie, {
+          maxAge: 600,
+          path: '/api/v1/auth/oidc',
+          isProd,
+        })
+      );
+      res.redirect(302, authorizationUrl);
+    } catch (err) {
+      sendDomainError(res, err, authedReq.correlationId);
+    }
+  });
+
+  app.get('/api/v1/auth/oidc/callback', async (req: Request, res: Response) => {
+    const authedReq = req as AuthedRequest;
+    if (!oidcRuntime) {
+      res.status(404).json({
+        error: { code: 'OIDC_NOT_CONFIGURED', message: 'OIDC identity adapter is not configured.' },
+      });
+      return;
+    }
+    try {
+      const code = typeof req.query.code === 'string' ? req.query.code : '';
+      const state = typeof req.query.state === 'string' ? req.query.state : '';
+      const providerErr = typeof req.query.error === 'string' ? req.query.error : '';
+      if (providerErr) {
+        res.redirect(302, `/?oidc_error=${encodeURIComponent(`Identity provider error: ${providerErr}`)}`);
+        return;
+      }
+      if (!code || !state) {
+        res.redirect(302, '/?oidc_error=Missing+OIDC+authorization+code+or+state.');
+        return;
+      }
+
+      const cookies = parseCookies(req.header('cookie'));
+      const rawTxCookie = cookies[OIDC_TX_COOKIE_NAME];
+      if (!rawTxCookie) {
+        res.redirect(302, '/?oidc_error=Missing+OIDC+transaction+state+cookie.');
+        return;
+      }
+
+      const tx = oidcRuntime.adapter.verifySignedTxCookie(rawTxCookie, getSessionSecret());
+      if (tx.state !== state) {
+        res.redirect(302, '/?oidc_error=OIDC+state+mismatch.');
+        return;
+      }
+
+      const identity = await oidcRuntime.adapter.exchangeCodeAndVerify(code, tx);
+      const membership = await resolveOidcMembership(
+        oidcRuntime.pool,
+        identity.issuer,
+        identity.subject
+      );
+      if (!membership) {
+        res.redirect(
+          302,
+          '/?oidc_error=No+active+school+tenant+membership+is+provisioned+for+this+OIDC+account.'
+        );
+        return;
+      }
+
+      await recordOidcAuditLogin(
+        oidcRuntime.pool,
+        membership.tenantId,
+        membership.userId,
+        authedReq.correlationId,
+        'OIDC_SESSION_ISSUED'
+      );
+
+      const sessionToken = signSessionToken({
+        userId: membership.userId,
+        tenantId: membership.tenantId,
+        role: membership.role as RoleCode,
+        authSource: 'OIDC',
+        iat: Date.now(),
+        exp: Date.now() + 8 * 60 * 60 * 1000,
+      });
+
+      res.setHeader('Set-Cookie', [
+        buildCookieString(OIDC_TX_COOKIE_NAME, '', {
+          maxAge: 0,
+          path: '/api/v1/auth/oidc',
+          isProd,
+        }),
+        buildCookieString(SESSION_COOKIE_NAME, sessionToken, {
+          maxAge: 8 * 60 * 60,
+          path: '/',
+          isProd,
+        }),
+      ]);
+      res.redirect(302, '/');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'OIDC authentication failed.';
+      res.redirect(302, `/?oidc_error=${encodeURIComponent(msg)}`);
+    }
+  });
+
+  app.get('/api/v1/auth/oidc/session', requireAuth as express.RequestHandler, (req, res) => {
+    const authedReq = req as AuthedRequest;
+    const user = authedReq.authUser!;
+    const tenant =
+      authedReq.authTenantMeta
+        ? {
+            id: authedReq.authTenantMeta.id,
+            slug: authedReq.authTenantMeta.slug,
+            name: authedReq.authTenantMeta.name,
+            timezone: 'Africa/Nairobi',
+            status: 'ACTIVE' as const,
+          }
+        : store.state.tenants.find((t) => t.id === user.tenantId);
+
+    res.json({
+      user,
+      tenant,
+      authSource: 'OIDC',
+    });
+  });
+
+  app.post('/api/v1/auth/logout', (_req, res) => {
+    res.setHeader(
+      'Set-Cookie',
+      buildCookieString(SESSION_COOKIE_NAME, '', {
+        maxAge: 0,
+        path: '/',
+        isProd,
+      })
+    );
+    res.json({ loggedOut: true });
   });
 
   // Public catalog of synthetic OIDC test personas (no secrets, synthetic fixtures only)
@@ -148,6 +413,7 @@ export function createApiApp(): express.Express {
         userId: targetUser.id,
         tenantId: targetUser.tenantId,
         role: targetUser.role,
+        authSource: 'DEMO',
         iat: Date.now(),
         exp: Date.now() + 8 * 60 * 60 * 1000,
       });
@@ -193,7 +459,16 @@ export function createApiApp(): express.Express {
   app.get('/api/v1/me', requireAuth as express.RequestHandler, (req, res) => {
     const authedReq = req as AuthedRequest;
     const user = authedReq.authUser!;
-    const tenant = store.state.tenants.find((t) => t.id === user.tenantId);
+    const tenant =
+      authedReq.authTenantMeta
+        ? {
+            id: authedReq.authTenantMeta.id,
+            slug: authedReq.authTenantMeta.slug,
+            name: authedReq.authTenantMeta.name,
+            timezone: 'Africa/Nairobi',
+            status: 'ACTIVE' as const,
+          }
+        : store.state.tenants.find((t) => t.id === user.tenantId);
     res.json({
       user,
       tenant,

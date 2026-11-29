@@ -24,7 +24,7 @@ export class ApiClientError extends Error {
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
-function resolveApiUrl(path: string): string {
+export function resolveApiUrl(path: string): string {
   if (/^https?:\/\//i.test(path) || !API_BASE_URL) {
     return path;
   }
@@ -45,6 +45,7 @@ export async function apiFetch<T>(
   }
 
   const res = await fetch(resolveApiUrl(path), {
+    credentials: 'same-origin',
     ...options,
     headers,
   });

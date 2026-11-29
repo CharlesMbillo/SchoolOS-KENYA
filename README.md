@@ -78,7 +78,14 @@ npm run dev
 
 The server listens on `http://localhost:3000` (health probes at `/healthz` and `/readyz`).
 
-> **Static Hosting Note (e.g. Vercel):** Running `npm run build` produces static frontend assets in `dist/` only; `/api/v1/*` routes are served by `server.ts`. Static hosts without `server.ts` running (or without `VITE_API_BASE_URL` pointing to a running backend) will return HTTP `404` on `/api/v1/auth/personas`. Production runtime (`NODE_ENV=production`) intentionally blocks synthetic demo auth until a trusted OIDC adapter and PostgreSQL are connected.
+> **Static Hosting Note (e.g. Vercel):** Vercel mounts the Express API via `api/index.ts` and `vercel.json`. When `NODE_ENV=production` is active without `SESSION_SECRET` (32+ chars), `DATABASE_URL`, and OIDC credentials (`OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URI`), `/api/*` intentionally returns `503 PRODUCTION_STARTUP_BLOCKED` rather than allowing synthetic demo login.
+
+### 4. Production OIDC + PostgreSQL Setup (Vercel / Cloud Run)
+
+1. Provision a PostgreSQL 18 database and create `schoolos_migrator` and `schoolos_runtime` roles (`packages/database/README.md`).
+2. Run migrations `0001`–`0005` (`MIGRATION_DATABASE_URL=... npm run db:migrate`), grant `schoolos_app` to `schoolos_runtime`, and verify via `DATABASE_URL=... npm run db:verify`.
+3. Provision an active tenant in `platform.tenants` and user membership in `platform.tenant_memberships` matching your OIDC provider's `(oidc_issuer, oidc_subject)`.
+4. Configure environment variables (`SESSION_SECRET` >= 32 chars, `DATABASE_URL`, `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URI`, and `ENABLE_DEMO_AUTH=false`).
 
 ---
 
@@ -89,8 +96,8 @@ The server listens on `http://localhost:3000` (health probes at `/healthz` and `
 | `npm run dev` | Start Express + Vite dev server on port `3000` |
 | `npm run build` | Build production frontend bundle (`vite build`) |
 | `npm run lint` / `npm run typecheck` | Run TypeScript static check (`tsc --noEmit`) |
-| `npm test` | Run security, tenant-transaction, and database transaction tests (`server/security/*.test.ts`, `server/platform/*.test.ts`, `packages/database/src/*.test.ts`) |
-| `npm run db:migrate` | Apply PostgreSQL migrations `0001`–`0004` via `MIGRATION_DATABASE_URL` |
+| `npm test` | Run security, OIDC adapter, tenant-transaction, and database transaction tests |
+| `npm run db:migrate` | Apply PostgreSQL migrations `0001`–`0005` via `MIGRATION_DATABASE_URL` |
 | `npm run db:verify` | Verify least-privilege runtime DB role (`schoolos_app`, no `BYPASSRLS` / `SUPERUSER`) |
 | `bash scripts/test-postgres-security.sh` | Run disposable-DB RLS & append-only SQL assertions (`DATABASE_URL` required) |
 

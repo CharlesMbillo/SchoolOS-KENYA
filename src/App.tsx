@@ -9,6 +9,7 @@ import {
   KeyRound,
   Landmark,
   LayoutDashboard,
+  LogOut,
   Menu,
   MessageSquare,
   RotateCcw,
@@ -18,7 +19,7 @@ import {
   UsersRound,
   X,
 } from 'lucide-react';
-import { ApiClientError, apiFetch, setMemoryAuthToken } from './api/client';
+import { ApiClientError, apiFetch, resolveApiUrl, setMemoryAuthToken } from './api/client';
 import { AccessVerificationView } from './components/AccessVerificationView';
 import { CoDriverDrawer } from './components/CoDriverDrawer';
 import { CommsQueueView, type CommsQueueTab } from './components/CommsQueueView';
@@ -91,6 +92,9 @@ export default function App() {
   const [coDriverOpen, setCoDriverOpen] = useState(true);
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [personas, setPersonas] = useState<PersonaOption[]>([]);
+  const [authMode, setAuthMode] = useState<'DEMO' | 'OIDC' | null>(null);
+  const [oidcLoginRequired, setOidcLoginRequired] = useState(false);
+  const [oidcError, setOidcError] = useState<string | null>(null);
   const [session, setSession] = useState<AuthSession | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
   const [personaDrawerOpen, setPersonaDrawerOpen] = useState(false);
@@ -161,9 +165,51 @@ export default function App() {
 
   async function bootSession(cancelledRef?: { cancelled: boolean }) {
     setBootError(null);
+    setOidcLoginRequired(false);
+    const params = new URLSearchParams(window.location.search);
+    const callbackError = params.get('oidc_error');
+    if (callbackError) {
+      setOidcError(callbackError);
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+
     const maxAttempts = 4;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
+        const modeInfo = await apiFetch<{
+          mode: 'OIDC' | 'DEMO' | 'BLOCKED';
+        }>('/api/v1/auth/mode');
+        if (cancelledRef?.cancelled) return;
+
+        if (modeInfo.mode === 'OIDC') {
+          setAuthMode('OIDC');
+          try {
+            const oidcRes = await apiFetch<{ user: AuthSession['user']; tenant: Tenant }>(
+              '/api/v1/auth/oidc/session'
+            );
+            if (cancelledRef?.cancelled) return;
+            setMemoryAuthToken(null);
+            setTenants([oidcRes.tenant]);
+            setSession({ token: '', user: oidcRes.user, tenant: oidcRes.tenant });
+            if (oidcRes.user.role === 'PARENT') {
+              setActiveNav('parent_portal');
+            }
+          } catch (sessErr) {
+            if (sessErr instanceof ApiClientError && sessErr.status === 401) {
+              setOidcLoginRequired(true);
+              return;
+            }
+            throw sessErr;
+          }
+          return;
+        }
+
+        if (modeInfo.mode === 'BLOCKED') {
+          setBootError('Demo authentication is disabled and no OIDC identity adapter is configured.');
+          return;
+        }
+
+        setAuthMode('DEMO');
         const catalog = await apiFetch<{
           tenants: Tenant[];
           personas: PersonaOption[];
@@ -270,11 +316,58 @@ export default function App() {
     );
   }
 
+  async function handleLogout() {
+    try {
+      await apiFetch('/api/v1/auth/logout', { method: 'POST' });
+    } catch {
+      // Clear local session state even if server cookie already expired.
+    }
+    setMemoryAuthToken(null);
+    setSession(null);
+    setOidcLoginRequired(true);
+  }
+
+  if (oidcLoginRequired) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+          <div>
+            <div className="text-xs font-mono text-emerald-700 font-semibold">
+              OIDC + POSTGRESQL IDENTITY ACTIVE
+            </div>
+            <h1 className="text-base font-semibold text-slate-900 mt-1">
+              SchoolOS Kenya — Sign In
+            </h1>
+          </div>
+          <p className="text-sm text-slate-700 leading-relaxed">
+            Authenticate with your institution&apos;s OpenID Connect provider. Tenant scope and
+            least-privilege role are resolved from PostgreSQL membership records after cryptographic
+            ID-token verification.
+          </p>
+          {oidcError && (
+            <div className="p-3 bg-red-50 border border-red-200 rounded-md text-xs text-red-800">
+              {oidcError}
+            </div>
+          )}
+          <div className="flex items-center gap-3 pt-1">
+            <a
+              href={resolveApiUrl('/api/v1/auth/oidc/login')}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800 whitespace-nowrap"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span>Sign in with School Identity (OIDC)</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (!session) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
         <div className="text-sm text-slate-600">
-          Initializing synthetic OIDC session &amp; tenant scope...
+          Connecting to SchoolOS authentication &amp; tenant scope...
         </div>
       </div>
     );
@@ -432,21 +525,41 @@ export default function App() {
               <Bot className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Co-Driver</span>
             </button>
-            <button
-              onClick={() => setPersonaDrawerOpen(true)}
-              className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium border border-slate-300 rounded-md text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
-            >
-              <UserCheck className="w-3.5 h-3.5" />
-              <span>{session.user.roleLabel}</span>
-            </button>
-            <button
-              onClick={handleResetDemo}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-300 text-slate-700 rounded-md hover:bg-slate-50 whitespace-nowrap shrink-0"
-              title="Reset Synthetic Data"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">Reset</span>
-            </button>
+            {authMode === 'OIDC' ? (
+              <>
+                <span className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium border border-slate-200 bg-slate-50 rounded-md text-slate-700 whitespace-nowrap shrink-0">
+                  <UserCheck className="w-3.5 h-3.5" />
+                  <span>{session.user.roleLabel}</span>
+                </span>
+                <button
+                  onClick={() => {
+                    void handleLogout();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-300 text-slate-700 rounded-md hover:bg-slate-50 whitespace-nowrap shrink-0"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Sign Out</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  onClick={() => setPersonaDrawerOpen(true)}
+                  className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium border border-slate-300 rounded-md text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                >
+                  <UserCheck className="w-3.5 h-3.5" />
+                  <span>{session.user.roleLabel}</span>
+                </button>
+                <button
+                  onClick={handleResetDemo}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-300 text-slate-700 rounded-md hover:bg-slate-50 whitespace-nowrap shrink-0"
+                  title="Reset Synthetic Data"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span className="hidden md:inline">Reset</span>
+                </button>
+              </>
+            )}
           </div>
         </header>
 
