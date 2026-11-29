@@ -13,6 +13,7 @@ const lockKey = '7363686f6f6c6f73'; // stable advisory-lock namespace
 try {
   const client = await pool.connect();
   try {
+    await client.query('CREATE SCHEMA IF NOT EXISTS platform');
     await client.query('SELECT pg_advisory_lock($1::bigint)', [BigInt('0x' + lockKey).toString()]);
     await client.query(`
       CREATE TABLE IF NOT EXISTS platform.schema_migrations (
