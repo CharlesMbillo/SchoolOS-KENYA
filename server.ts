@@ -188,6 +188,10 @@ async function startServer() {
   // Reset synthetic demo fixture
   app.post('/api/v1/demo/reset', requireAuth as express.RequestHandler, (req, res) => {
     const authedReq = req as AuthedRequest;
+    if (!isDemoAuthEnabled(process.env)) {
+      res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Demo mode is disabled.' } });
+      return;
+    }
     store.resetDemoState();
     res.json({ reset: true, correlationId: authedReq.correlationId });
   });
@@ -527,9 +531,22 @@ async function startServer() {
 
   app.post('/api/v1/webhooks/:provider', requireAuth as express.RequestHandler, (req, res) => {
     const authedReq = req as AuthedRequest;
+    if (!isDemoAuthEnabled(process.env)) {
+      res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Simulated webhook ingestion is disabled outside demo mode.' } });
+      return;
+    }
     try {
+      const user = authedReq.authUser!;
+      const canSimulateWebhook =
+        store.hasPermission(user.role, 'finance.prepare') ||
+        store.hasPermission(user.role, 'finance.approve') ||
+        store.hasPermission(user.role, 'ops.write') ||
+        store.hasPermission(user.role, 'grc.write');
+      if (!canSimulateWebhook) {
+        store.requirePermission(user, 'finance.prepare', authedReq.correlationId, 'WEBHOOK', String(req.params.provider));
+      }
       const result = store.ingestProviderWebhook(
-        authedReq.authUser!.tenantId,
+        user.tenantId,
         String(req.params.provider),
         req.body,
         authedReq.correlationId

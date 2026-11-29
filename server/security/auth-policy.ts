@@ -8,7 +8,14 @@ export function isProduction(env: RuntimeSecurityEnvironment): boolean {
   return env.NODE_ENV === 'production';
 }
 
-export function isDemoAuthEnabled(env: RuntimeSecurityEnvironment): boolean {
+/**
+ * Synthetic personas are only for explicit non-production demos.
+ * Default to the process environment so callers cannot accidentally skip the
+ * configured policy by omitting the argument.
+ */
+export function isDemoAuthEnabled(
+  env: RuntimeSecurityEnvironment = process.env,
+): boolean {
   return !isProduction(env) && env.ENABLE_DEMO_AUTH === 'true';
 }
 

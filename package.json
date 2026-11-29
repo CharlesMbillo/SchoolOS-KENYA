@@ -11,7 +11,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test server/security/*.test.ts server/platform/*.test.ts",
+    "test": "tsx --test server/security/*.test.ts server/platform/*.test.ts packages/database/src/*.test.ts",
     "db:migrate": "tsx packages/database/src/migrate.ts",
     "db:verify": "tsx packages/database/src/verify-role.ts"
   },
@@ -33,7 +33,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
-    "esbuild": "^0.25.0",
+    "esbuild": "^0.28.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
