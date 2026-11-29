@@ -1,25 +1,60 @@
-# SchoolOS database package
+# SchoolOS PostgreSQL runtime foundation
 
-M0 establishes a PostgreSQL tenant-security and immutable-event foundation.
+## Scope and current status
 
-## Migration contract
+This package provides the initial PostgreSQL runtime primitives: bounded connection pooling, transaction-local tenant context, ordered/checksummed migrations, a non-login least-privilege application role, and executable isolation tests.
 
-- Tenant-owned relations carry a non-null `tenant_id`, a tenant-scoped `UNIQUE (tenant_id, id)`, and composite tenant foreign keys for every tenant-owned parent reference.
-- Request/worker transactions must set tenant context with `SET LOCAL app.tenant_id = '<uuid>'` before accessing tenant-owned relations. Never use session-wide `SET` with pooled connections.
-- `platform.current_tenant_id()` returns NULL when context is absent; forced RLS then returns no rows and rejects writes.
-- `platform.tenants` and protected tenant-owned relations have RLS enabled and forced by migrations.
-- The application database role must not own protected tables and must not have `BYPASSRLS`.
-- Money is `numeric(18,2)`; API serialization is decimal strings. All temporal instants are `timestamptz`.
-- Audit, outbox, journal-line, payment-event and attendance-event rows are append-only. Corrections use compensating events, not mutation.
+**This is not yet the authoritative application persistence layer.** The Express `SchoolOsStore` and business routes remain in-memory until domain repositories are implemented and migrated. Do not describe PostgreSQL persistence as complete.
 
-## Migration execution gate
+## Configuration
 
-Apply migrations with a dedicated migration owner. Provision a separate least-privilege runtime role outside the migration owner account. Run `packages/database/tests/tenant-rls.test.sql` with psql and `-v app_role=<runtime-role>`. The runtime role must have only the required grants, must not own protected tables and must not have `BYPASSRLS`.
+Runtime process:
+- `DATABASE_URL`: connection string for the application login, which must be granted membership in `schoolos_app`.
+- `DB_POOL_MAX`: optional integer 1–50 (default 10).
+- Use TLS settings in the connection URL/provider configuration in production. Never commit credentials.
 
-This smoke test verifies tenant catalogue isolation only. It is not the complete L1-L4 schema lint or negative cross-tenant suite for all domain tables. No PostgreSQL instance or role credentials are embedded in this repository, so execution evidence must be attached by CI/deployment.
+Migration process:
+- `MIGRATION_DATABASE_URL`: separate migration-owner connection; never use this credential for API runtime.
+- Run `npm run db:migrate` to apply ordered SQL migrations.
+- The runner uses a PostgreSQL advisory lock, SHA-256 migration checksums, and a transaction per migration. Applied migration files are immutable; a checksum mismatch stops execution.
 
-The current Express `SchoolOsStore` remains in-memory. These migrations are not yet wired to a migration runner or domain repositories; PostgreSQL is not yet the authoritative runtime store.
+Runtime role:
+- Migration `0004_runtime_role_grants.sql` creates `schoolos_app` as NOLOGIN, NOSUPERUSER, NOCREATEDB, NOCREATEROLE and NOBYPASSRLS.
+- Deployment provisioning must create a separate login, grant CONNECT on the actual database, and grant membership in `schoolos_app`. Do not grant the migration owner to the application.
+- Run `npm run db:verify` using the actual runtime login/role after provisioning.
 
-## PII boundary
+## Tenant transaction contract
+
+Use `withTenantTransaction(pool, tenantId, work)` for every tenant-scoped unit of work. It checks out one pool client, starts a transaction, sets `app.tenant_id` using transaction-local `set_config(..., true)`, executes work, and commits or rolls back before releasing the client.
+
+The tenant UUID must be resolved by trusted server-side authentication and membership logic. Never take it from an untrusted request body, query parameter or header without verifying membership. Never issue session-wide `SET app.tenant_id` on pooled connections.
+
+**RLS trust boundary:** a PostgreSQL custom GUC is settable by a database role that can execute arbitrary SQL. This design protects against accidental unscoped queries and enforces tenant filters as defense in depth; it is not a containment boundary against arbitrary SQL execution under the shared application role. Prevent SQL injection, use parameterized queries, restrict database network access, and keep the runtime role least-privileged. A stronger hostile-database-client isolation model would require separate database roles/credentials or a separately verified signed-context mechanism before production claims.
+
+## RLS and relational integrity
+
+- Tenant-owned relations require `tenant_id NOT NULL`, `UNIQUE (tenant_id, id)` and composite tenant-scoped foreign keys for tenant-owned parent references.
+- RLS is enabled and forced on the current protected relations, including the tenant catalogue.
+- Missing/empty tenant context returns NULL and therefore fails closed for row visibility.
+- Application role must not own protected relations and must not have BYPASSRLS.
+- Migrations are run by a dedicated owner. Runtime grants are explicit; append-only event tables are not granted UPDATE/DELETE.
+- The present schema is only the M0 platform foundation. Each new module migration must add its tables, composite foreign keys, RLS policy, grants and negative tests before its repository is introduced.
+
+## Tests
+
+- `npm test`: authentication boundary and transaction wrapper unit tests.
+- `psql "$TEST_DATABASE_URL" -v app_role=schoolos_app -f packages/database/tests/tenant-rls-comprehensive.sql`: disposable-DB integration test for missing-context isolation, cross-tenant reads/writes and append-only mutation rejection.
+- The SQL test must run with a privileged fixture harness and switch to the actual non-owner runtime role for assertions. It has not been executed merely by adding the file.
+- The smaller `tenant-rls.test.sql` is a catalogue-only smoke test; prefer the comprehensive suite for verification.
+
+## Data handling
 
 Event payloads and metadata must contain allow-listed, tokenized references only. Do not write learner names, dates of birth, phone numbers, free-text notes, guardian data or raw provider payloads to audit/outbox events or logs. Store raw provider evidence in a separately governed encrypted vault and reference it by opaque ID and content hash.
+
+## Remaining blockers
+
+1. Connect the pool and transaction wrapper to Express request lifecycle only after trusted OIDC verification and persistent tenant membership resolution are implemented.
+2. Implement domain repositories and move each route off the in-memory store incrementally.
+3. Add complete tenant-scoped foreign keys, grants and RLS tests for every domain table.
+4. Provision an actual PostgreSQL environment and attach migration, role-verification, integration-test, backup/restore and performance evidence.
+5. Add CI using a committed reproducible dependency lockfile.
