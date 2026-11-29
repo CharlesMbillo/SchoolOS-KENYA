@@ -11,7 +11,7 @@ END;
 $$;
 
 ALTER ROLE schoolos_app NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
-GRANT CONNECT ON DATABASE schoolos TO schoolos_app;
+-- CONNECT must be granted by the deployment provisioner for the actual database name.
 GRANT USAGE ON SCHEMA platform, finance, payments, attendance TO schoolos_app;
 GRANT SELECT ON platform.tenants TO schoolos_app;
 GRANT SELECT, INSERT ON platform.audit_logs, platform.outbox_events,
