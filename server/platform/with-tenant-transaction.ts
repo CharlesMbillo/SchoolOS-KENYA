@@ -1,4 +1,6 @@
-import type { PoolClient } from 'pg';
+export interface PgQueryClient {
+  query(sql: string, values?: readonly unknown[]): Promise<unknown>;
+}
 
 /**
  * Execute one tenant-scoped unit of work on a single PostgreSQL connection.
@@ -7,9 +9,9 @@ import type { PoolClient } from 'pg';
  * to tenant membership before invoking this function.
  */
 export async function withTenantTransaction<T>(
-  client: Pick<PoolClient, 'query'>,
+  client: PgQueryClient,
   tenantId: string,
-  work: (transaction: Pick<PoolClient, 'query'>) => Promise<T>,
+  work: (transaction: PgQueryClient) => Promise<T>,
 ): Promise<T> {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(tenantId)) {
     throw new Error('A valid tenant UUID is required.');
