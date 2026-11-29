@@ -48,6 +48,7 @@ import type {
   FixedAsset,
   SubjectAttendanceRecord,
   AcademicTransitionBatch,
+  TermAttendanceDayRecord,
 } from './types.ts';
 
 export function sha256Short(input: unknown): string {
@@ -107,6 +108,7 @@ export interface SeedState {
   fixedAssets: FixedAsset[];
   subjectAttendance: SubjectAttendanceRecord[];
   academicTransitions: AcademicTransitionBatch[];
+  termAttendanceDays: TermAttendanceDayRecord[];
 }
 
 export const TENANT_A_ID = '6b8b8d7e-2c0e-4b4c-ae70-7e2b6fbc0101';
@@ -2375,6 +2377,145 @@ export function createSyntheticSeed(): SeedState {
     },
   ];
 
+  const buildTermAttendanceDays = (): TermAttendanceDayRecord[] => {
+    const records: TermAttendanceDayRecord[] = [];
+    const weekdayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const cohortByClass: Record<string, number> = {
+      'cls-a-g8e': 38,
+      'cls-a-g9w': 36,
+      'cls-a-g7c': 40,
+      'cls-b-g7n': 34,
+    };
+
+    const start = new Date('2026-09-01T00:00:00Z');
+    const end = new Date('2026-11-27T00:00:00Z');
+    // Week 1 starts Monday Aug 31, 2026 so Sep 1 is Week 1 Tue
+    const week1Monday = new Date('2026-08-31T00:00:00Z');
+
+    for (
+      let cursor = new Date(start);
+      cursor <= end;
+      cursor.setUTCDate(cursor.getUTCDate() + 1)
+    ) {
+      const dow = cursor.getUTCDay();
+      if (dow === 0 || dow === 6) continue;
+      const sessionDate = cursor.toISOString().slice(0, 10);
+      const diffDays = Math.floor(
+        (cursor.getTime() - week1Monday.getTime()) / (1000 * 60 * 60 * 24)
+      );
+      const termWeek = Math.floor(diffDays / 7) + 1;
+      const weekday = weekdayNames[dow];
+
+      for (const cls of classes) {
+        const cohortSize = cohortByClass[cls.id] ?? Math.max(cls.learnerCount, 30);
+        const seedHash = (termWeek * 13 + dow * 7 + cls.code.charCodeAt(1)) % 11;
+
+        let registerStatus: 'SUBMITTED_LOCKED' | 'MISSING_REGISTER' = 'SUBMITTED_LOCKED';
+        let authAbs = 1;
+        let earlyDep = 0;
+        let late = 1;
+        let contextNote: string | undefined;
+
+        if (cls.id === 'cls-a-g8e') {
+          authAbs = seedHash % 3 === 0 ? 2 : seedHash % 2;
+          earlyDep = dow === 5 && termWeek % 4 === 0 ? 1 : 0;
+          late = dow === 1 || (termWeek === 6 && dow === 3) ? 3 : seedHash % 2;
+          if (termWeek === 6 && dow === 3) {
+            contextNote = 'Morning rain transit delay on Karen Road route';
+          }
+        } else if (cls.id === 'cls-a-g9w') {
+          if ((termWeek === 8 && dow === 2) || (termWeek === 12 && dow === 4)) {
+            registerStatus = 'MISSING_REGISTER';
+            authAbs = 0;
+            earlyDep = 0;
+            late = 0;
+            contextNote = 'Unsubmitted class register — never inferred as learner absence (LPA-004)';
+          } else {
+            const isMidtermSpike = termWeek === 6 || termWeek === 7;
+            const isFridayPattern = dow === 5;
+            authAbs = isMidtermSpike
+              ? 5 + (seedHash % 3)
+              : isFridayPattern
+                ? 4 + (seedHash % 3)
+                : 2 + (seedHash % 2);
+            earlyDep = isFridayPattern || isMidtermSpike ? 2 : seedHash % 3 === 0 ? 1 : 0;
+            late = dow === 1 || isMidtermSpike ? 4 : 2;
+            if (isMidtermSpike) {
+              contextNote = 'Elevated mid-term transport & clinic clearances';
+            } else if (isFridayPattern) {
+              contextNote = 'Recurring Friday afternoon family/boarding exeats';
+            }
+          }
+        } else if (cls.id === 'cls-a-g7c') {
+          const isFluCluster = termWeek === 9 || termWeek === 10;
+          authAbs = isFluCluster ? 6 + (seedHash % 4) : 1 + (seedHash % 2);
+          earlyDep = isFluCluster && dow >= 3 ? 2 : 0;
+          late = isFluCluster ? 2 : seedHash % 2;
+          if (isFluCluster) {
+            contextNote = 'Seasonal upper-respiratory clinic notices (authorised absences)';
+          }
+        } else if (cls.id === 'cls-b-g7n') {
+          const isCoastalRain = termWeek === 5 || (termWeek === 11 && dow <= 2);
+          authAbs = isCoastalRain ? 4 + (seedHash % 3) : 1 + (seedHash % 2);
+          earlyDep = isCoastalRain && dow === 5 ? 1 : 0;
+          late = isCoastalRain ? 4 : 1;
+          if (isCoastalRain) {
+            contextNote = 'Likoni/Nyali heavy-rain ferry congestion';
+          }
+        }
+
+        if (registerStatus === 'MISSING_REGISTER') {
+          records.push({
+            tenantId: cls.tenantId,
+            classId: cls.id,
+            className: cls.name,
+            classCode: cls.code,
+            sessionDate,
+            termWeek,
+            weekday,
+            registerStatus: 'MISSING_REGISTER',
+            presentCount: 0,
+            lateCount: 0,
+            authorisedAbsenceCount: 0,
+            earlyDepartureCount: 0,
+            recordedCount: 0,
+            cohortSize,
+            absenteeismRatePct: null,
+            contextNote,
+          });
+        } else {
+          const presentCount = Math.max(0, cohortSize - authAbs - earlyDep - late);
+          const recordedCount = cohortSize;
+          const absenteeismRatePct = Number(
+            (((authAbs + earlyDep) / recordedCount) * 100).toFixed(1)
+          );
+          records.push({
+            tenantId: cls.tenantId,
+            classId: cls.id,
+            className: cls.name,
+            classCode: cls.code,
+            sessionDate,
+            termWeek,
+            weekday,
+            registerStatus: 'SUBMITTED_LOCKED',
+            presentCount,
+            lateCount: late,
+            authorisedAbsenceCount: authAbs,
+            earlyDepartureCount: earlyDep,
+            recordedCount,
+            cohortSize,
+            absenteeismRatePct,
+            contextNote,
+          });
+        }
+      }
+    }
+
+    return records;
+  };
+
+  const termAttendanceDays = buildTermAttendanceDays();
+
   return {
     tenants,
     schools,
@@ -2424,5 +2565,6 @@ export function createSyntheticSeed(): SeedState {
     fixedAssets,
     subjectAttendance,
     academicTransitions,
+    termAttendanceDays,
   };
 }

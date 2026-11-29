@@ -37,6 +37,7 @@ import type {
   DataPrivacyAuditSummary,
   DataPrivacyDecisionRecord,
   DataPrivacyExclusionCheck,
+  TermAttendanceDayRecord,
 } from './types.ts';
 
 export type ApiErrorCode =
@@ -869,6 +870,104 @@ class SchoolOsStore {
       summary: `Resolved attendance discrepancy ${exc.id} (${exc.className}) with human review.`,
     });
     return exc;
+  }
+
+  getTermAttendanceHeatmap(
+    user: SyntheticUser,
+    correlationId: string
+  ): TermAttendanceDayRecord[] {
+    this.requirePermission(user, 'attendance.read', correlationId, 'ATTENDANCE', 'HEATMAP');
+    const classById = new Map(
+      this.state.classes
+        .filter((c) => c.tenantId === user.tenantId)
+        .map((c) => [c.id, c])
+    );
+
+    const byKey = new Map<string, TermAttendanceDayRecord>();
+    for (const day of this.state.termAttendanceDays) {
+      if (day.tenantId !== user.tenantId) continue;
+      byKey.set(`${day.classId}::${day.sessionDate}`, { ...day });
+    }
+
+    const weekdayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const week1MondayMs = Date.parse('2026-08-31T00:00:00Z');
+
+    // Overlay live register state (including unsubmitted registers and interactive roll calls)
+    for (const reg of this.state.registers) {
+      if (reg.tenantId !== user.tenantId) continue;
+      const cls = classById.get(reg.classId);
+      const classCode = cls?.code ?? reg.className;
+      const latestByLearner = new Map<string, AttendanceCode>();
+      for (const ev of reg.events) {
+        latestByLearner.set(ev.learnerId, ev.code);
+      }
+
+      let presentCount = 0;
+      let lateCount = 0;
+      let authorisedAbsenceCount = 0;
+      let earlyDepartureCount = 0;
+      for (const code of latestByLearner.values()) {
+        if (code === 'PRESENT') presentCount += 1;
+        else if (code === 'LATE') lateCount += 1;
+        else if (code === 'AUTHORISED_ABSENCE') authorisedAbsenceCount += 1;
+        else if (code === 'EARLY_DEPARTURE') earlyDepartureCount += 1;
+      }
+
+      const recordedCount =
+        presentCount + lateCount + authorisedAbsenceCount + earlyDepartureCount;
+      const dt = new Date(`${reg.sessionDate}T00:00:00Z`);
+      const termWeek = Number.isNaN(dt.getTime())
+        ? 13
+        : Math.max(
+            1,
+            Math.floor((dt.getTime() - week1MondayMs) / (1000 * 60 * 60 * 24 * 7)) + 1
+          );
+      const weekday = Number.isNaN(dt.getTime())
+        ? 'Sat'
+        : weekdayNames[dt.getUTCDay()];
+
+      const isMissing = reg.status === 'MISSING_REGISTER' || recordedCount === 0;
+      const cohortSize =
+        this.state.learners.filter(
+          (l) =>
+            l.tenantId === user.tenantId &&
+            l.classId === reg.classId &&
+            l.enrolmentStatus === 'ACTIVE'
+        ).length ||
+        cls?.learnerCount ||
+        recordedCount;
+
+      byKey.set(`${reg.classId}::${reg.sessionDate}`, {
+        tenantId: user.tenantId,
+        classId: reg.classId,
+        className: reg.className,
+        classCode,
+        sessionDate: reg.sessionDate,
+        termWeek,
+        weekday,
+        registerStatus: reg.status,
+        presentCount,
+        lateCount,
+        authorisedAbsenceCount,
+        earlyDepartureCount,
+        recordedCount,
+        cohortSize,
+        absenteeismRatePct: isMissing
+          ? null
+          : Number(
+              (((authorisedAbsenceCount + earlyDepartureCount) / recordedCount) * 100).toFixed(1)
+            ),
+        contextNote:
+          reg.status === 'MISSING_REGISTER'
+            ? 'Live register unsubmitted — never inferred as learner absence (LPA-004)'
+            : `Live ${reg.sessionCode.toLowerCase()} register (${reg.status.replace('_', ' ')})`,
+      });
+    }
+
+    return Array.from(byKey.values()).sort((a, b) => {
+      if (a.sessionDate !== b.sessionDate) return a.sessionDate.localeCompare(b.sessionDate);
+      return a.classCode.localeCompare(b.classCode);
+    });
   }
 
   createPaymentIntent(

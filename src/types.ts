@@ -1011,6 +1011,21 @@ export interface DataPrivacyAuditSummary {
   decisions: DataPrivacyDecisionRecord[];
 }
 
-
-
-
+export interface TermAttendanceDayRecord {
+  tenantId: string;
+  classId: string;
+  className: string;
+  classCode: string;
+  sessionDate: string;
+  termWeek: number;
+  weekday: string;
+  registerStatus: 'SUBMITTED_LOCKED' | 'OPEN' | 'MISSING_REGISTER';
+  presentCount: number;
+  lateCount: number;
+  authorisedAbsenceCount: number;
+  earlyDepartureCount: number;
+  recordedCount: number;
+  cohortSize: number;
+  absenteeismRatePct: number | null;
+  contextNote?: string;
+}

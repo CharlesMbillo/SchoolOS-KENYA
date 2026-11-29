@@ -554,7 +554,8 @@ export function createApiApp(): express.Express {
         (s) => s.tenantId === user.tenantId
       );
       const assessments = store.state.assessments.filter((a) => a.tenantId === user.tenantId);
-      res.json({ classes, registers, exceptions, learners, subjectAttendance, assessments });
+      const termHeatmap = store.getTermAttendanceHeatmap(user, authedReq.correlationId);
+      res.json({ classes, registers, exceptions, learners, subjectAttendance, assessments, termHeatmap });
     } catch (err) {
       sendDomainError(res, err, authedReq.correlationId);
     }
