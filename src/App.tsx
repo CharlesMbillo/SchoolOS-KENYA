@@ -195,13 +195,33 @@ export default function App() {
   }
 
   if (bootError) {
+    const isDemoDisabled = bootError.toLowerCase().includes('demo authentication is disabled');
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-white border border-red-200 rounded-lg p-6 space-y-2">
-          <h1 className="text-base font-semibold text-red-800">
-            SchoolOS Kenya Startup Error
-          </h1>
-          <p className="text-sm text-slate-700">{bootError}</p>
+        <div className="max-w-lg w-full bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+          <div>
+            <div className="text-xs font-mono text-amber-700 font-semibold">
+              {isDemoDisabled ? 'AUTH BOUNDARY ENFORCED' : 'STARTUP CHECK FAILED'}
+            </div>
+            <h1 className="text-base font-semibold text-slate-900 mt-1">
+              {isDemoDisabled
+                ? 'SchoolOS Kenya — Synthetic Demo Authentication Disabled'
+                : 'SchoolOS Kenya Startup Error'}
+            </h1>
+          </div>
+          <p className="text-sm text-slate-700 leading-relaxed">
+            {isDemoDisabled
+              ? 'Synthetic persona login is opt-in outside production. Set ENABLE_DEMO_AUTH=true in your local .env file and restart the development server for non-production evaluation, or configure a trusted OIDC identity adapter for production.'
+              : bootError}
+          </p>
+          <div className="flex items-center gap-3 pt-1">
+            <button
+              onClick={() => window.location.reload()}
+              className="px-4 py-2 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800 whitespace-nowrap"
+            >
+              Retry Connection
+            </button>
+          </div>
         </div>
       </div>
     );

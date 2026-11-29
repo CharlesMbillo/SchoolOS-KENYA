@@ -138,10 +138,6 @@ async function startServer() {
 
   // Synthetic OIDC Session Exchange (SPR0-006)
   app.post('/api/v1/auth/session', (req: Request, res: Response) => {
-    if (!isDemoAuthEnabled()) {
-      res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Demo authentication is disabled.' } });
-      return;
-    }
     const authedReq = req as AuthedRequest;
     if (!isDemoAuthEnabled(process.env)) {
       res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Demo authentication is disabled.' } });

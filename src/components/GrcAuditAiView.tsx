@@ -498,38 +498,80 @@ export function GrcAuditAiView({
         </div>
       )}
 
-      {/* TAB 4: ARCHITECTURE PRD V1.0 REFERENCE */}
+      {/* TAB 4: ARCHITECTURE PRD V1.1 & V1.0 REFERENCE */}
       {tab === 'prd' && (
-        <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-2">
-              <FileText className="w-4 h-4 text-slate-700" />
+        <div className="space-y-6">
+          <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">
-                  SchoolOS Kenya — Integrated Architecture &amp; PRD v1.0 (SCHOOL-ARCH-PRD-001)
+                <div className="text-xs font-mono text-slate-500">
+                  SCHOOL-ARCH-PRD-001 (v1.1 Updated Baseline) · SCHOOL-TOR-001 · D-1–D-8
+                </div>
+                <h3 className="text-base font-semibold text-slate-900 mt-0.5">
+                  PRD v1.1, Terms of Reference &amp; P0 Security Alignment
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Embedded specification baseline document for product, finance, safeguarding, and security review.
+                <p className="text-xs text-slate-600 mt-1 max-w-3xl leading-relaxed">
+                  Supersedes v1.0 operational scope with the Product Owner-approved decision register (D-1–D-8), fail-closed P0 authentication boundary, PostgreSQL FORCE RLS migrations (0001–0004), full Acadex ERP parity modules (5-class COA, Trial Balance, Financial Statements, Broad Sheet, Procurement/Stores), and the Data Privacy Audit widget.
                 </p>
               </div>
+              <span className="text-xs font-mono font-semibold text-emerald-700 whitespace-nowrap">
+                BASELINE ALIGNED · EXTERNAL GATES OPEN
+              </span>
             </div>
-            <a
-              href="/assets/aistudio/SchoolOS_Kenya_Architecture_PRD_v1.0_d8208c8d.pdf"
-              target="_blank"
-              rel="noreferrer"
-              className="px-3.5 py-1.5 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800 whitespace-nowrap"
-            >
-              Open Full PDF in New Tab
-            </a>
-          </div>
-          <div className="h-[680px] bg-slate-100">
-            <iframe
-              title="SchoolOS Kenya Architecture PRD v1.0"
-              src="/assets/aistudio/SchoolOS_Kenya_Architecture_PRD_v1.0_d8208c8d.pdf"
-              className="w-full h-full border-0"
-            />
-          </div>
-        </section>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-slate-100 text-xs">
+              <div className="space-y-1">
+                <div className="font-mono font-semibold text-slate-800">README.md &amp; Architecture</div>
+                <div className="text-slate-600">
+                  Documents React/Express prototype vs M0 PostgreSQL RLS boundary, local demo auth setup (`ENABLE_DEMO_AUTH=true`), and CI verification gates.
+                </div>
+              </div>
+              <div className="space-y-1">
+                <div className="font-mono font-semibold text-slate-800">docs/ToR.md (SCHOOL-TOR-001)</div>
+                <div className="text-slate-600">
+                  Establishes institutional mandate, L0–L5 phased deliverables, RBAC segregation of duties, and ODPC/Children Act safeguarding obligations.
+                </div>
+              </div>
+              <div className="space-y-1">
+                <div className="font-mono font-semibold text-slate-800">docs/PRD.md (PRD v1.1)</div>
+                <div className="text-slate-600">
+                  Captures FR-01–FR-07 across all ERP modules, automated Data Privacy Audit requirements, and open external validation gates.
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-2">
+                <FileText className="w-4 h-4 text-slate-700" />
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    SchoolOS Kenya — Integrated Architecture &amp; PRD v1.0 Baseline PDF (SCHOOL-ARCH-PRD-001)
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Original v1.0 specification baseline archived for product, finance, safeguarding, and security reference.
+                  </p>
+                </div>
+              </div>
+              <a
+                href="/assets/aistudio/SchoolOS_Kenya_Architecture_PRD_v1.0_d8208c8d.pdf"
+                target="_blank"
+                rel="noreferrer"
+                className="px-3.5 py-1.5 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800 whitespace-nowrap"
+              >
+                Open Full PDF in New Tab
+              </a>
+            </div>
+            <div className="h-[680px] bg-slate-100">
+              <iframe
+                title="SchoolOS Kenya Architecture PRD v1.0"
+                src="/assets/aistudio/SchoolOS_Kenya_Architecture_PRD_v1.0_d8208c8d.pdf"
+                className="w-full h-full border-0"
+              />
+            </div>
+          </section>
+        </div>
       )}
     </div>
   );

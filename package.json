@@ -10,7 +10,10 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test server/security/*.test.ts server/platform/*.test.ts"
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test server/security/*.test.ts server/platform/*.test.ts",
+    "db:migrate": "tsx packages/database/src/migrate.ts",
+    "db:verify": "tsx packages/database/src/verify-role.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
