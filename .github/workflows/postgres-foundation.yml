@@ -1,0 +1,66 @@
+name: PostgreSQL foundation verification
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [feat/controlled-implementation-security-persistence]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-foundation:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/schoolos_test
+      MIGRATION_DATABASE_URL: postgres://schoolos_migrator:migrator_test_password@localhost:5432/schoolos_test
+      DATABASE_URL: postgres://schoolos_runtime:runtime_test_password@localhost:5432/schoolos_test
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Provision isolated database and roles
+        run: |
+          PGPASSWORD=postgres psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE schoolos_migrator LOGIN PASSWORD 'migrator_test_password' CREATEROLE NOSUPERUSER NOCREATEDB NOBYPASSRLS;
+          CREATE DATABASE schoolos_test OWNER schoolos_migrator;
+          CREATE ROLE schoolos_runtime LOGIN PASSWORD 'runtime_test_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+          GRANT CONNECT ON DATABASE schoolos_test TO schoolos_runtime;
+          SQL
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Apply migrations 0001–0004
+        run: npm run db:migrate
+      - name: Provision runtime role membership
+        run: |
+          PGPASSWORD=migrator_test_password psql -h localhost -U schoolos_migrator -d schoolos_test -v ON_ERROR_STOP=1 <<'SQL'
+          GRANT schoolos_app TO schoolos_runtime;
+          SQL
+      - name: Verify runtime login is least-privileged
+        run: npm run db:verify
+      - name: Execute cross-tenant RLS integration tests
+        run: psql "$TEST_DATABASE_URL" -v app_role=schoolos_app -f packages/database/tests/tenant-rls-comprehensive.sql
+      - name: Run application unit tests
+        run: npm test
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Build
+        run: npm run build
