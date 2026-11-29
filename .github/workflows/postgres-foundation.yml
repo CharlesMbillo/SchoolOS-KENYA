@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [feat/controlled-implementation-security-persistence]
+    branches: [main, 'feat/**', 'fix/**']
   workflow_dispatch:
 
 permissions:
@@ -36,6 +36,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
       - name: Provision isolated database and roles
         run: |
           PGPASSWORD=postgres psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
@@ -45,8 +46,8 @@ jobs:
           GRANT CONNECT ON DATABASE schoolos_test TO schoolos_runtime;
           SQL
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
-      - name: Apply migrations 0001–0004
+        run: npm ci --no-audit --no-fund
+      - name: Apply migrations 0001–0005
         run: npm run db:migrate
       - name: Provision runtime role membership
         run: |
