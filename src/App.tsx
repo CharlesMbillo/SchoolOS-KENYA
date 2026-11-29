@@ -223,31 +223,38 @@ export default function App() {
   if (bootError) {
     const isDemoDisabled = bootError.toLowerCase().includes('demo authentication is disabled');
     const isMissingBackend = bootError.startsWith('API_BACKEND_NOT_FOUND:');
+    const isProdBlocked = bootError.startsWith('PRODUCTION_STARTUP_BLOCKED:');
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
         <div className="max-w-lg w-full bg-white border border-slate-200 rounded-lg p-6 space-y-4">
           <div>
             <div className="text-xs font-mono text-amber-700 font-semibold">
-              {isDemoDisabled
-                ? 'AUTH BOUNDARY ENFORCED'
-                : isMissingBackend
-                  ? 'BACKEND API NOT MOUNTED'
-                  : 'STARTUP CHECK FAILED'}
+              {isProdBlocked
+                ? 'PRODUCTION GATE ENFORCED'
+                : isDemoDisabled
+                  ? 'AUTH BOUNDARY ENFORCED'
+                  : isMissingBackend
+                    ? 'BACKEND API NOT MOUNTED'
+                    : 'STARTUP CHECK FAILED'}
             </div>
             <h1 className="text-base font-semibold text-slate-900 mt-1">
-              {isDemoDisabled
-                ? 'SchoolOS Kenya — Synthetic Demo Authentication Disabled'
-                : isMissingBackend
-                  ? 'SchoolOS Kenya — Backend Server Required'
-                  : 'SchoolOS Kenya Startup Error'}
+              {isProdBlocked
+                ? 'SchoolOS Kenya — Trusted Identity Adapter Required'
+                : isDemoDisabled
+                  ? 'SchoolOS Kenya — Synthetic Demo Authentication Disabled'
+                  : isMissingBackend
+                    ? 'SchoolOS Kenya — Backend Server Required'
+                    : 'SchoolOS Kenya Startup Error'}
             </h1>
           </div>
           <p className="text-sm text-slate-700 leading-relaxed">
-            {isDemoDisabled
-              ? 'Synthetic persona login is opt-in outside production. Set ENABLE_DEMO_AUTH=true in your local .env file and restart the development server for non-production evaluation, or configure a trusted OIDC identity adapter for production.'
-              : isMissingBackend
-                ? 'This static frontend build cannot reach the SchoolOS Express API (/api/v1/auth/personas returned HTTP 404). Run the full-stack server ("npm run dev" or "npm start"), or configure VITE_API_BASE_URL to point to a running non-production backend. Production deployments require a trusted OIDC identity adapter and PostgreSQL.'
-                : bootError}
+            {isProdBlocked
+              ? 'The API server is mounted, and production startup is intentionally blocked until a trusted OIDC identity adapter, strong SESSION_SECRET, and persistent PostgreSQL repositories are configured (D-8). Use local non-production mode ("npm run dev" with ENABLE_DEMO_AUTH=true) to evaluate the synthetic workspace.'
+              : isDemoDisabled
+                ? 'Synthetic persona login is opt-in outside production. Set ENABLE_DEMO_AUTH=true in your local .env file and restart the development server for non-production evaluation, or configure a trusted OIDC identity adapter for production.'
+                : isMissingBackend
+                  ? 'This static frontend build cannot reach the SchoolOS Express API (/api/v1/auth/personas returned HTTP 404). Run the full-stack server ("npm run dev" or "npm start"), or configure VITE_API_BASE_URL to point to a running non-production backend. Production deployments require a trusted OIDC identity adapter and PostgreSQL.'
+                  : bootError}
           </p>
           <div className="flex items-center gap-3 pt-1">
             <button
