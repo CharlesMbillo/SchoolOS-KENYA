@@ -52,7 +52,7 @@ The tenant UUID must be resolved by trusted server-side authentication and membe
 - `npm test`: authentication boundary and transaction wrapper unit tests.
 - `psql "$TEST_DATABASE_URL" -v app_role=schoolos_app -f packages/database/tests/tenant-rls-comprehensive.sql`: disposable-DB integration test for missing-context isolation, cross-tenant reads/writes and append-only mutation rejection.
 - The SQL test must run with a privileged fixture harness and switch to the actual non-owner runtime role for assertions. It has not been executed merely by adding the file.
-- The smaller `tenant-rls.test.sql` is a catalogue-only smoke test; prefer the comprehensive suite for verification.
+- The smaller `tenant-rls.test.sql` is a tenant-directory smoke test and is also executed in CI after the comprehensive suite. The obsolete `tenant-security.sql` harness was retired because its grants/fixtures no longer matched the current membership schema; do not recreate a parallel harness without keeping it synchronized.
 
 ## Data handling
 
@@ -61,3 +61,15 @@ Event payloads and metadata must contain allow-listed, tokenized references only
 ## Release gate
 
 The migrations are a foundation, not evidence that production RLS has been verified. Application-role grants, pool transaction wrapper integration, complete domain schema, backup/restore, migration rollback/forward policy and production monitoring remain release gates.
+
+## Attendance retry identity (migration 0006)
+
+Migration `0006_attendance_client_event_id.sql` adds a required immutable `client_event_id` UUID to attendance events, backfills existing rows with server-generated UUIDs, and enforces `UNIQUE (tenant_id, client_event_id)`. New offline-capable clients must generate and persist the UUID before first submission and reuse it unchanged for every retry. A retry is the same event, not a new revision; a correction is a distinct event with a new client event UUID and the appropriate revision/provenance. The database uniqueness constraint prevents duplicate persistence; the application repository still needs to return the already-persisted event for an idempotent retry.
+
+## RLS test interpretation
+
+The comprehensive RLS test distinguishes two independent controls:
+- The runtime role has no UPDATE privilege on append-only audit/event relations, so an attempted UPDATE must fail with SQLSTATE `42501` (insufficient privilege).
+- A separate controlled assertion runs as the privileged migration/test owner with tenant context and verifies that the append-only trigger raises SQLSTATE `55000` when the trigger is reachable.
+
+Do not widen runtime UPDATE/DELETE grants to force the trigger to run. The privilege boundary is the expected runtime result. The trigger remains defense in depth for roles that can reach it.

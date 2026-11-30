@@ -1,8 +1,8 @@
 # SchoolOS Kenya — Terms of Reference (ToR)
 
 **Document ID:** `SCHOOL-TOR-001`  
-**Version:** 1.1  
-**Effective Date:** 2026-11-29  
+**Version:** 1.2 (Sequencing Amendment)  
+**Effective Date:** 2026-11-30  
 **Status:** Active Baseline (Aligned with Approved Decisions D-1–D-8 & P0 Security Foundation)
 
 ---
@@ -19,18 +19,21 @@ SchoolOS Kenya is commissioned as an integrated **School Enterprise Resource Pla
 
 ---
 
-## 2. Scope of Work & Phased Delivery (L0–L5)
+## 2. Scope of Work & Phased Delivery (L0–L6)
+
+**Sequencing amendment (v1.2):** Module IDs and product scope are unchanged. M5 is moved ahead of learner-linked CBE, attendance and finance schema work so canonical school, campus, learner and enrolment relationships exist before dependent foreign keys are finalized. The original v1.1 grouping is retained in Git history and in the crosswalk for traceability.
 
 Work is executed in gated vertical slices as defined in `docs/implementation/dependency-plan.md`:
 
 | Phase | Modules | Core Deliverables & Exit Criteria |
 |---|---|---|
-| **L0 — Platform & Security Foundation** | `M0` | Approved D-1–D-8 register; fail-closed auth boundary (`server/security/auth-policy.ts`); PostgreSQL migrations `0001`–`0004` with `FORCE RLS` & non-owner `schoolos_app` role; transaction-local tenant context (`withTenantTransaction`); executable CI workflows (`p0-security.yml`, `postgres-foundation.yml`). |
+| **L0 — Platform & Security Foundation** | `M0` | Approved D-1–D-8 register; fail-closed auth boundary; PostgreSQL migration/test foundation; `FORCE RLS`; non-owner `schoolos_app` runtime role; transaction-local tenant context; executable CI gates. |
 | **L1 — Contracts & Identity** | `M1` | Versioned OpenAPI/event contracts; trusted OIDC identity adapter and persistent tenant-membership resolver (replacing synthetic demo auth in production). |
-| **L2 — Durable Core & Academic Foundations** | `M2`, `M3`, `M5` | PostgreSQL repositories replacing the in-memory store; immutable internal learner UUIDs with separately verified external identifiers; versioned CBE grading frameworks (`packages/cbe-engine/`); national-aligned curriculum configuration. |
-| **L3 — Finance, LPAM & National Adapter Boundaries** | `M4`, `M7` | Idempotent PSP webhook processing (Daraja / KCB Buni behind adapter contracts); double-entry 5-class ledger & DSFC; offline-capable LPAM registers with neutral `MISSING_REGISTER` handling; synthetic-backed KEMIS & KNEC adapter boundaries. |
-| **L4 — Institutional ERP & Governed Intelligence** | `M6`, `M8` | Procurement & stores, HR & supervised transport (event checkpoints only), consent-gated communications, SmartSchool physical queues, Parent Portal, and PII-minimised Gemini Co-Driver & Data Privacy Audit. |
-| **L5 — Operations Hardening & Release Acceptance** | `M9`, `M10` | End-to-end ROCS release verification, DPIA & legal sign-off, backup/restore drills (RPO/RTO), and external specification closure before live pilot onboarding. |
+| **L2 — Identity, Tenancy & Core Platform Services** | `M2` | Stable tenant context, identity, access conventions and core platform services. |
+| **L3 — School & Learner Registration** | `M5` | Canonical tenant/school/campus hierarchy; immutable internal learner UUIDs; separately verified external identifiers; guardian relationships; enrolment lifecycle and effective-dated placements. |
+| **L4 — Academic, LPAM & Finance Domains** | `M3`, `M4`, `M7` | CBE catalogue/rules; attendance registers and offline LPAM; provider-neutral finance, balanced ledger, reconciliation and DSFC. Learner-linked schema depends on M5; provider-specific and national exchange behaviour remains gated by approved specifications. |
+| **L5 — Institutional ERP & Governed Intelligence** | `M6`, `M8` | Procurement & stores, HR & supervised transport (event checkpoints only), consent-gated communications, SmartSchool physical queues, Parent Portal, and governed advisory intelligence consuming approved domain data. |
+| **L6 — Integrations, Operations & Release Acceptance** | `M9`, `M10` | Approved external adapters; EMP-style service operations; end-to-end ROCS release verification, DPIA/legal review, backup/restore drills (RPO/RTO), and external specification closure before live pilot onboarding. |
 
 ---
 

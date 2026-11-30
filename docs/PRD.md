@@ -67,7 +67,7 @@ SchoolOS Kenya transforms fragmented school administration into a unified, tenan
 | Requirement | Specification & Current Verification Status |
 |---|---|
 | **Auth Boundary** | Demo auth requires `ENABLE_DEMO_AUTH=true` outside production; `NODE_ENV=production` fails closed without `SESSION_SECRET >= 32` chars and trusted OIDC adapter (`npm test` passing). |
-| **PostgreSQL Tenant Isolation** | Migrations `0001`–`0004` enforce `NOT NULL tenant_id`, composite tenant FKs, `FORCE ROW LEVEL SECURITY`, append-only triggers (`SQLSTATE 55000`), and `withTenantTransaction` (`set_config('app.tenant_id', $1, true)`). Target runtime repository wiring is Phase L2. |
+| **PostgreSQL Tenant Isolation** | Migrations `0001`–`0006` establish tenant-scoped foundation tables, `FORCE ROW LEVEL SECURITY`, least-privilege `schoolos_app`, append-only triggers and attendance client-event uniqueness. Composite tenant FKs for every domain parent reference are not yet enforced; SCH-006 remains gated on the canonical school/campus hierarchy (GH blocker #12). Runtime UPDATE denial is SQLSTATE `42501` where grants prohibit it; trigger SQLSTATE `55000` is tested separately. `withTenantTransaction` uses transaction-local `set_config('app.tenant_id', $1, true)`. Durable runtime repository wiring remains outstanding. |
 | **Static & Build Quality** | TypeScript strict check (`npm run lint` / `npm run typecheck`) and Vite production bundle (`npm run build`) pass cleanly. |
 | **Runtime Observability** | `/healthz`, `/readyz`, structured correlation IDs (`X-Correlation-Id`), and transactional `outbox_events`. |
 

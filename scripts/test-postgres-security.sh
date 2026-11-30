@@ -8,4 +8,5 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 for migration in "$root"/packages/database/migrations/*.sql; do
   psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f "$migration"
 done
-psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f "$root/packages/database/tests/tenant-security.sql"
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -v app_role=schoolos_app -f "$root/packages/database/tests/tenant-rls-comprehensive.sql"
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -v app_role=schoolos_app -f "$root/packages/database/tests/tenant-rls.test.sql"
