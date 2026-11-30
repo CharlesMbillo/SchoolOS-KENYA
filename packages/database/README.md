@@ -52,7 +52,7 @@ The tenant UUID must be resolved by trusted server-side authentication and membe
 - `npm test`: authentication boundary and transaction wrapper unit tests.
 - `psql "$TEST_DATABASE_URL" -v app_role=schoolos_app -f packages/database/tests/tenant-rls-comprehensive.sql`: disposable-DB integration test for missing-context isolation, cross-tenant reads/writes and append-only mutation rejection.
 - The SQL test must run with a privileged fixture harness and switch to the actual non-owner runtime role for assertions. It has not been executed merely by adding the file.
-- The smaller `tenant-rls.test.sql` is a catalogue-only smoke test; prefer the comprehensive suite for verification.
+- The smaller `tenant-rls.test.sql` is a tenant-directory smoke test and is also executed in CI after the comprehensive suite. The obsolete `tenant-security.sql` harness was retired because its grants/fixtures no longer matched the current membership schema; do not recreate a parallel harness without keeping it synchronized.
 
 ## Data handling
 
