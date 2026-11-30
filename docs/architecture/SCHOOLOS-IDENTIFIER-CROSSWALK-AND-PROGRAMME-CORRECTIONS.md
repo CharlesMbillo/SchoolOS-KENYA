@@ -2,7 +2,7 @@
 
 **Status:** Working traceability baseline  
 **Date:** 30 November 2026  
-**Authority:** SchoolOS Terms of Reference (ToR) v1.1 (`docs/ToR.md`), Product Requirements & Architecture Specification (PRD) v1.1 (`docs/PRD.md`), implementation dependency plan (`docs/implementation/dependency-plan.md`), Product Owner-approved decision register (`docs/implementation/decision-register.md`), GitHub programme #95 and epics #20–#30.
+**Authority:** SchoolOS Terms of Reference (ToR) v1.2 (`docs/ToR.md`), Product Requirements & Architecture Specification (PRD) v1.1 (`docs/PRD.md`), implementation dependency plan (`docs/implementation/dependency-plan.md`), Product Owner-approved decision register (`docs/implementation/decision-register.md`), GitHub programme #95 and epics #20–#30.
 
 ## 1. Identifier namespaces — do not conflate
 
@@ -119,7 +119,7 @@ The current migration package is the authoritative implementation sequence. Thes
 2. Preserve existing foundation work. The database README and tenant transaction helper already document/implement transaction-local tenant context; verify and harden rather than recreating it.
 3. SCH-005 (#54): retain implemented least-privilege role/RLS foundation; close only after migration inventory, grants, FORCE RLS, runtime identity and negative tests are reconciled. The comprehensive test must assert SQLSTATE 42501 for app-role UPDATE denied by grants. A separate privileged controlled test must demonstrate append-only trigger SQLSTATE 55000 when the trigger is reachable. Do not accept either code as equivalent.
 4. SCH-006 (#55): add composite tenant FKs for every tenant-owned parent reference after hierarchy/parent tables are canonical. Audit at minimum tenant memberships, audit actor references, outbox aggregate references where relational, journal and account references, payment references, and attendance school/register/learner/actor references. A reference without a modeled parent table must be explicitly documented as non-relational, not silently treated as a relational FK.
-5. Attendance idempotency: add a client-generated immutable event identifier and tenant/source-scoped uniqueness; a retry must resolve to the original event. Corrections remain new append-only events/revisions. Preserve client event time separately from server receipt time.
+5. Attendance idempotency: add a client-generated immutable event identifier and tenant-scoped uniqueness; a retry must resolve to the original event. Corrections remain new append-only events/revisions. Preserve client event time separately from server receipt time.
 6. Ledger balancing: enforce balanced journal posting transactionally (deferred constraint trigger or controlled posting procedure with equivalent database-enforced invariant). A journal must not commit as posted unless total debit equals total credit using exact numeric arithmetic. Test balanced success and unbalanced rejection.
 7. Update/wire all database security tests against current migration names and role grants; repair stale test scripts.
 8. Run migrations and the complete security suite against the supported PostgreSQL version. Do not mark complete from SQL review alone.
@@ -159,5 +159,5 @@ The current migration package is the authoritative implementation sequence. Thes
 - RLS test: packages/database/tests/tenant-rls-comprehensive.sql (corrected on the working branch).
 - Forward migration: packages/database/migrations/0006_attendance_client_event_id.sql.
 - New work items: SCH-043/#96 and SCH-044/#97.
-- GitHub programme index: issue #95; module epics #20–#30; blockers #12–#19; backlog SCH-001–SCH-042.
+- GitHub programme index: issue #95; module epics #20–#30; blockers #12–#19; backlog SCH-001–SCH-044.
 - Canonical ADR/product decision source: docs/implementation/decision-register.md; all eight decisions are internally approved and external validation remains OPEN where stated.
