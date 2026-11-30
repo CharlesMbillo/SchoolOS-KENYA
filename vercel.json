@@ -3,9 +3,10 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api" },
+    { "source": "/api/v1/auth/oidc/:path*", "destination": "/api" },
+    { "source": "/api/:path*", "destination": "/api" },
     { "source": "/healthz", "destination": "/api" },
     { "source": "/readyz", "destination": "/api" },
-    { "source": "/((?!api/|assets/|healthz|readyz).*)", "destination": "/index.html" }
+    { "source": "/((?!api(?:/|$)|assets/|healthz$|readyz$).*)", "destination": "/index.html" }
   ]
 }
