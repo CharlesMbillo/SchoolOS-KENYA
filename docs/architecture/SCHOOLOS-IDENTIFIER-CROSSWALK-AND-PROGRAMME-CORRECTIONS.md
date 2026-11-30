@@ -2,7 +2,7 @@
 
 **Status:** Working traceability baseline  
 **Date:** 30 November 2026  
-**Authority:** SchoolOS Architecture & Product Requirements Specification (PRS) v1.0; reconstructed Product Owner-approved Architecture & Product Decision Register (ADR) v1.2; GitHub implementation tracker #95 and epics #20–#30.
+**Authority:** SchoolOS Terms of Reference (ToR) v1.1 (`docs/ToR.md`), Product Requirements & Architecture Specification (PRD) v1.1 (`docs/PRD.md`), implementation dependency plan (`docs/implementation/dependency-plan.md`), Product Owner-approved decision register (`docs/implementation/decision-register.md`), GitHub programme #95 and epics #20–#30.
 
 ## 1. Identifier namespaces — do not conflate
 
@@ -16,22 +16,22 @@
 
 **Mandatory notation:** Write “ADR D-4” for the learner identity decision and “GH blocker #13” for the identity/OIDC dependency. Never write an unqualified “D-4” when both namespaces are in scope.
 
-The original standalone roadmap/module-ID register was not located in the retrieved repository baseline. This document does not invent original roadmap numbers. It preserves named PRS capabilities and known GitHub M0–M10 IDs; original roadmap numeric IDs remain “not recovered”.
+The source roadmap is present in `docs/ToR.md` and `docs/implementation/dependency-plan.md`. Both use the same L0–L5 phase and M0–M10 module identifiers as the original GitHub programme. The crosswalk therefore preserves those identifiers and records the dependency-sequence amendment separately; it does not invent a second module numbering system.
 
 ## 2. Product/architecture decisions (ADR namespace)
 
 | ADR ID | Canonical decision name | Internal status | External gate / implementation constraint |
 |---|---|---|---|
-| ADR D-1 | CBE Assessment, Grading and Competency Reporting | Product Owner approved | Official grading descriptors, thresholds, reporting and effective dates require authoritative validation; no invented rules |
-| ADR D-2 | Senior School Pathways and Learner Placement | Product Owner approved | KICD/MoE validation; SchoolOS must not determine official eligibility or placement |
-| ADR D-3 | Curriculum, Subjects and School Academic Configuration | Product Owner approved | National catalogue constraints and effective-dated versions; institution configuration cannot redefine national requirements |
-| ADR D-4 | Learner Identity, Registration and Master Records | Product Owner approved | Immutable internal UUID; external identifiers source-attributed and verified; duplicate/merge history controlled |
-| ADR D-5 | KEMIS Integration and National Education Data Exchange | Product Owner approved; external validation pending | No live integration until official schemas, protocol, credentials and access approval are supplied |
-| ADR D-6 | KNEC Assessment Data Exchange | Product Owner approved; external validation pending | No assumed file/API format; use synthetic fixtures until official specification and access approval |
-| ADR D-7 | Learner Presence and Accountability Management (LPAM) | Product Owner approved | Teacher-supervised evidence, offline sync, conflict review, safeguarding and privacy; no continuous tracking by default |
-| ADR D-8 | Governance, Security, Privacy and AI Accountability | Product Owner approved | Legal/privacy review and institutional policy; code alone is not certification or proof of compliance |
+| ADR D-1 | CBE assessment frameworks are configurable and versioned | APPROVED — INTERNAL PRODUCT BASELINE | OPEN — official assessment descriptors, interpretation and effective-date policy require authoritative validation; no invented rules |
+| ADR D-2 | Senior-school pathways are STEM, Social Sciences, and Arts & Sports Science | APPROVED — INTERNAL PRODUCT BASELINE | OPEN — official pathway, subject-combination, accreditation and placement rules require validation; SchoolOS must not determine official placement |
+| ADR D-3 | National-aligned curriculum catalogue with controlled school-level configuration | APPROVED — INTERNAL PRODUCT BASELINE | OPEN — catalogue content and updates require validation against current authoritative curriculum sources |
+| ADR D-4 | Immutable internal learner UUID; external identifiers are separately verified records | APPROVED — INTERNAL PRODUCT BASELINE | OPEN — applicable identifier formats, lifecycle and official KEMIS mapping require validation |
+| ADR D-5 | Versioned KEMIS adapter boundary | APPROVED — INTERNAL PRODUCT BASELINE | OPEN — official KEMIS schemas, access, transport, validation and acknowledgement rules required; simulator only until verified |
+| ADR D-6 | Separate versioned KNEC adapter boundary | APPROVED — INTERNAL PRODUCT BASELINE | OPEN — official KNEC exchange formats, access and test evidence required; no assumed CSV/API format |
+| ADR D-7 | LPAM uses teacher-supervised event-based registers with offline capture and neutral discrepancy workflow | APPROVED — INTERNAL PRODUCT BASELINE | OPEN — safeguarding, attendance policy, device controls, retention and correction requirements require review |
+| ADR D-8 | Tenant isolation, least privilege, auditability, maker/checker, privacy and human approval for consequential actions | APPROVED — INTERNAL PRODUCT BASELINE | OPEN — legal/DPO review, DPIA, retention/residency, RPO/RTO and security acceptance required |
 
-All eight decisions are internally approved. “Approved” does not mean government endorsement, regulator certification, live API access or external specification validation. ADR D-5 and ADR D-6 remain externally gated.
+All eight decisions are internally approved. The decision register marks external validation OPEN for every decision where specified, including CBE/curriculum, pathways, learner identifiers, KEMIS, KNEC, LPAM safeguarding/device controls and D-8 governance/security. “Approved” does not mean government endorsement, regulator certification, live API access or external specification validation.
 
 ## 3. GitHub blocker crosswalk (GitHub issue namespace)
 
@@ -77,9 +77,11 @@ PRS product capability labels are domain capabilities that cut across delivery e
 
 These are product/domain capability names, not delivery module IDs.
 
-## 6. Corrected dependency graph
+## 6. Dependency graph amendment
 
-The previous graph placed M3 and M4 before or alongside M5, even though learner/register relationships require canonical school and learner records. Correct sequencing:
+**Original approved planning baseline:** ToR v1.1 and dependency-plan v1.1 group M2/M3/M5 at L2, M4/M7 at L3, M6/M8 at L4 and M9/M10 at L5. The GitHub index #95 initially mirrored this graph.
+
+**Agreed implementation correction:** retain all module IDs and scope, but sequence M5 before learner-linked academic, attendance and finance schema work because those modules depend on canonical school, campus, learner and enrolment relationships. This is a sequencing amendment, not a renumbering or a change to ADR meanings. Proposed corrected sequence:
 
 - **L0:** M0 — Platform Foundation.
 - **L1:** M1 — Shared Contracts and Platform Conventions.
@@ -132,6 +134,10 @@ Nuance:
 
 ## 10. Sources
 
+- Source ToR and phase baseline: docs/ToR.md (v1.1; sequencing amendment documented here).
+- Product requirements: docs/PRD.md (v1.1).
+- Canonical decision register: docs/implementation/decision-register.md (D-1–D-8; all internal approved, external gates OPEN as stated).
+- Original dependency plan: docs/implementation/dependency-plan.md (pre-amendment graph).
 - Repository implementation baseline: docs/prompts/PROMPT-008-SCHOOLOS-IMPLEMENTATION-BASELINE.md.
 - Database contract and implementation notes: packages/database/README.md.
 - Tenant transaction helper: server/platform/with-tenant-transaction.ts.
@@ -139,4 +145,4 @@ Nuance:
 - Forward migration: packages/database/migrations/0006_attendance_client_event_id.sql.
 - New work items: SCH-043/#96 and SCH-044/#97.
 - GitHub programme index: issue #95; module epics #20–#30; blockers #12–#19; backlog SCH-001–SCH-042.
-- Reconstructed ADR v1.2: retained project register; original standalone register was not found in the retrieved repository baseline.
+- Canonical ADR/product decision source is docs/implementation/decision-register.md; do not use the reconstructed status table from an earlier draft of this crosswalk.
