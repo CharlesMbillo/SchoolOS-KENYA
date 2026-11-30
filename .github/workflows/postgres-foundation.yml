@@ -28,7 +28,7 @@ jobs:
           --health-retries 20
     env:
       TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/schoolos_test
-      MIGRATION_DATABASE_URL: postgres://schoolos_migrator:migrator_test_password@localhost:5432/schoolos_test
+      MIGRATION_DATABASE_URL: postgres://postgres:postgres@localhost:5432/schoolos_test
       DATABASE_URL: postgres://schoolos_runtime:runtime_test_password@localhost:5432/schoolos_test
       NODE_ENV: test
     steps:
@@ -49,10 +49,7 @@ jobs:
       - name: Apply all versioned PostgreSQL migrations
         run: npm run db:migrate
       - name: Provision runtime role membership
-        run: |
-          PGPASSWORD=migrator_test_password psql -h localhost -U schoolos_migrator -d schoolos_test -v ON_ERROR_STOP=1 <<'SQL'
-          GRANT schoolos_app TO schoolos_runtime;
-          SQL
+        run: PGPASSWORD=postgres psql -h localhost -U postgres -d schoolos_test -v ON_ERROR_STOP=1 -c 'GRANT schoolos_app TO schoolos_runtime;'
       - name: Verify runtime login is least-privileged
         run: npm run db:verify
       - name: Execute cross-tenant RLS integration tests
