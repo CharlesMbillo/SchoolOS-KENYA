@@ -3,11 +3,12 @@ import { assertRuntimeSecurityConfig } from '../server/security/auth-policy.ts';
 import { loadOidcConfigFromEnv, OidcIdentityAdapter } from '../server/security/oidc-adapter.ts';
 
 const REQUIRED_MIGRATIONS = [
-  '0001_init.sql',
-  '0002_domain_constraints.sql',
+  '0001_platform_tenant_security.sql',
+  '0002_outbox_delivery_state.sql',
   '0003_tenant_directory_rls.sql',
-  '0004_rls_policies.sql',
+  '0004_runtime_role_grants.sql',
   '0005_identity_memberships.sql',
+  '0006_attendance_client_event_id.sql',
 ];
 
 async function runPreflight() {
@@ -73,7 +74,7 @@ async function runPreflight() {
     if (missing.length > 0) {
       throw new Error(`Missing PostgreSQL migrations: ${missing.join(', ')}`);
     }
-    process.stdout.write(`[PASS] Applied migrations verified (${REQUIRED_MIGRATIONS.length}/5).\n`);
+    process.stdout.write(`[PASS] Applied migrations verified (${REQUIRED_MIGRATIONS.length}/${REQUIRED_MIGRATIONS.length}).\n`);
   } finally {
     await pool.end();
   }
