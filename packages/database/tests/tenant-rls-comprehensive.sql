@@ -28,10 +28,10 @@ VALUES
  ('a6000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000001','TEST','event-a','FIXTURE','hash-a'),
  ('b6000000-0000-4000-8000-000000000002','20000000-0000-4000-8000-000000000002','b7000000-0000-4000-8000-000000000002','TEST','event-b','FIXTURE','hash-b')
 ON CONFLICT (id) DO NOTHING;
-INSERT INTO attendance.attendance_events(id,tenant_id,school_ref,register_ref,learner_ref,event_code,revision,actor_ref)
+INSERT INTO attendance.attendance_events(id,tenant_id,school_ref,register_ref,learner_ref,event_code,revision,actor_ref,client_event_id)
 VALUES
- ('a8000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','a9000000-0000-4000-8000-000000000001','aa000000-0000-4000-8000-000000000001','ab000000-0000-4000-8000-000000000001','PRESENT',1,'ac000000-0000-4000-8000-000000000001'),
- ('b8000000-0000-4000-8000-000000000002','20000000-0000-4000-8000-000000000002','b9000000-0000-4000-8000-000000000002','ba000000-0000-4000-8000-000000000002','bb000000-0000-4000-8000-000000000002','PRESENT',1,'bc000000-0000-4000-8000-000000000002')
+ ('a8000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','a9000000-0000-4000-8000-000000000001','aa000000-0000-4000-8000-000000000001','ab000000-0000-4000-8000-000000000001','PRESENT',1,'ac000000-0000-4000-8000-000000000001','ad000000-0000-4000-8000-000000000001'),
+ ('b8000000-0000-4000-8000-000000000002','20000000-0000-4000-8000-000000000002','b9000000-0000-4000-8000-000000000002','ba000000-0000-4000-8000-000000000002','bb000000-0000-4000-8000-000000000002','PRESENT',1,'bc000000-0000-4000-8000-000000000002','bd000000-0000-4000-8000-000000000002')
 ON CONFLICT (id) DO NOTHING;
 INSERT INTO platform.tenant_memberships(id,tenant_id,oidc_issuer,oidc_subject,email,full_name,role_code,role_label)
 VALUES
@@ -39,8 +39,23 @@ VALUES
  ('bd000000-0000-4000-8000-000000000002','20000000-0000-4000-8000-000000000002','https://idp.test','sub-b','b@school.test','Member B','PRINCIPAL','Principal')
 ON CONFLICT (id) DO NOTHING;
 
+-- The privileged fixture role can reach the append-only trigger; verify its
+-- SQLSTATE independently from runtime privilege denial.
+SELECT set_config('app.tenant_id','10000000-0000-4000-8000-000000000001',true);
+DO $
+BEGIN
+  BEGIN
+    UPDATE platform.audit_logs SET action_code='TRIGGER_TEST'
+     WHERE id='a0000000-0000-4000-8000-000000000001';
+    RAISE EXCEPTION 'Append-only trigger unexpectedly allowed UPDATE' USING ERRCODE='P0001';
+  EXCEPTION WHEN SQLSTATE '55000' THEN NULL;
+  END;
+END;
+$;
+SELECT set_config('app.tenant_id','',true);
+
 SET ROLE :"app_role";
-DO $$
+DO $
 DECLARE n integer;
 BEGIN
   PERFORM set_config('app.tenant_id','',true);
@@ -89,11 +104,29 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
 
+  -- Runtime role has no UPDATE grant: PostgreSQL must reject at the
+  -- privilege boundary (42501), before the append-only trigger is reachable.
   BEGIN
     UPDATE platform.audit_logs SET action_code='TAMPER'
      WHERE id='a0000000-0000-4000-8000-000000000001';
-    RAISE EXCEPTION 'Append-only UPDATE unexpectedly succeeded';
-  EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL;
+    RAISE EXCEPTION 'Runtime UPDATE unexpectedly succeeded' USING ERRCODE='P0001';
+  EXCEPTION WHEN SQLSTATE '42501' THEN NULL;
+  END;
+
+  -- Reusing a client event UUID in the same tenant is a retry, not a new revision.
+  BEGIN
+    INSERT INTO attendance.attendance_events
+      (id,tenant_id,school_ref,register_ref,learner_ref,event_code,revision,actor_ref,client_event_id)
+    VALUES
+      ('a8000000-0000-4000-8000-000000000009',
+       '10000000-0000-4000-8000-000000000001',
+       'a9000000-0000-4000-8000-000000000001',
+       'aa000000-0000-4000-8000-000000000001',
+       'ab000000-0000-4000-8000-000000000001',
+       'PRESENT',1,'ac000000-0000-4000-8000-000000000001',
+       'ad000000-0000-4000-8000-000000000001');
+    RAISE EXCEPTION 'Duplicate client event ID unexpectedly inserted' USING ERRCODE='P0001';
+  EXCEPTION WHEN unique_violation THEN NULL;
   END;
 END;
 $$;
