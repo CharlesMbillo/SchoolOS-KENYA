@@ -11,7 +11,7 @@ const REQUIRED_MIGRATIONS = [
 ];
 
 async function runPreflight() {
-  const env = { ...process.env, NODE_ENV: 'production' };
+  const env = { ...process.env, NODE_ENV: 'production', VERCEL_ENV: 'production' };
   const oidcConfig = loadOidcConfigFromEnv(env);
   assertRuntimeSecurityConfig(env, Boolean(oidcConfig));
 
