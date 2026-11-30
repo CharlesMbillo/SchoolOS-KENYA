@@ -1,10 +1,14 @@
 export interface RuntimeSecurityEnvironment {
   NODE_ENV?: string;
+  VERCEL_ENV?: string;
   SESSION_SECRET?: string;
   ENABLE_DEMO_AUTH?: string;
 }
 
 export function isProduction(env: RuntimeSecurityEnvironment): boolean {
+  if (env.VERCEL_ENV) {
+    return env.VERCEL_ENV === 'production';
+  }
   return env.NODE_ENV === 'production';
 }
 
