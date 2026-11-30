@@ -42,7 +42,7 @@ ON CONFLICT (id) DO NOTHING;
 -- The privileged fixture role can reach the append-only trigger; verify its
 -- SQLSTATE independently from runtime privilege denial.
 SELECT set_config('app.tenant_id','10000000-0000-4000-8000-000000000001',true);
-DO $
+DO $$
 BEGIN
   BEGIN
     UPDATE platform.audit_logs SET action_code='TRIGGER_TEST'
@@ -51,11 +51,11 @@ BEGIN
   EXCEPTION WHEN SQLSTATE '55000' THEN NULL;
   END;
 END;
-$;
+$$;
 SELECT set_config('app.tenant_id','',true);
 
 SET ROLE :"app_role";
-DO $
+DO $$
 DECLARE n integer;
 BEGIN
   PERFORM set_config('app.tenant_id','',true);
