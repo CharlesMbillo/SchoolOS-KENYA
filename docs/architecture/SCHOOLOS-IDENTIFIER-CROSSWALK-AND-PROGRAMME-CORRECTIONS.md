@@ -98,7 +98,22 @@ Nuance:
 - M6 can build shared shell/design-system foundations earlier, but production workflows must consume approved APIs and domain contracts.
 - M8 must remain advisory and cannot create autonomous consequential actions.
 
-## 7. Database integrity remediation — ordered gates
+## 7. Actual PostgreSQL migration crosswalk
+
+The current migration package is the authoritative implementation sequence. These migration filenames are not ADR IDs or delivery module IDs.
+
+| Migration | Implemented schema/control | Relevant module / decision | Current gap or verification note |
+|---|---|---|---|
+| `0001_platform_tenant_security.sql` | Creates platform/finance/payments/attendance schemas; tenants; audit logs; outbox events; journal lines; payment events; attendance events; tenant RLS helper, FORCE RLS policies and append-only triggers | M0/M2; ADR D-8; M4/M7 schema foundations | Tenant-owned rows have tenant IDs and tenant-scoped unique keys, but most domain references are still plain UUIDs; composite tenant FKs remain incomplete (SCH-006/#55). |
+| `0002_outbox_delivery_state.sql` | Adds mutable outbox delivery state with composite FK to outbox event and RLS; removes mutable published state from immutable outbox event facts | M0 platform event delivery; ADR D-8 | Delivery state is mutable operational metadata, not an immutable event fact. |
+| `0003_tenant_directory_rls.sql` | Enables and forces RLS on tenant directory rows | M0/M2; ADR D-8 | Tenant bootstrap/provisioning remains a separately controlled privileged path. |
+| `0004_runtime_role_grants.sql` | Creates `schoolos_app` NOLOGIN/NOSUPERUSER/NOBYPASSRLS and grants least-privilege schema/table access | M0/M2; ADR D-8 | Contains `ALTER ROLE ... NOSUPERUSER`, which PostgreSQL permits only to a superuser. The non-superuser migration-owner CI attempt failed with 42501. The CI harness now uses a privileged migration connection while separately verifying the runtime login remains non-owner/NOBYPASSRLS. Do not weaken runtime privileges. |
+| `0005_identity_memberships.sql` | Adds OIDC issuer/subject-to-tenant membership mapping and RLS policies, including verified-subject bootstrap lookup | M1/M2; ADR D-4 and D-8 | Persistent membership table exists; production OIDC adapter and route-level repository wiring remain outstanding. |
+| `0006_attendance_client_event_id.sql` | Backfills and requires immutable client-generated attendance event UUID; unique key `(tenant_id, client_event_id)` | M4; ADR D-7/D-8; SCH-043/#96 | Database uniqueness prevents duplicate rows; repository must still return the original row on retry. |
+
+**Migration discipline:** applied migration files are immutable. Add forward-only migrations for new schema changes. The production preflight list and setup documentation must match these exact filenames and include migration 0006. The current CI harness's superuser migration connection is a test bootstrap accommodation for migration 0004; it does not grant superuser or table ownership to the application runtime role.
+
+## 8. Database integrity remediation — ordered gates
 
 1. Resolve GH blocker #12 (tenant/school/campus hierarchy) before finalizing school-scoped composite foreign keys.
 2. Preserve existing foundation work. The database README and tenant transaction helper already document/implement transaction-local tenant context; verify and harden rather than recreating it.
@@ -113,7 +128,7 @@ Nuance:
 - [SCH-043 / GitHub #96](https://github.com/CharlesMbillo/SchoolOS-KENYA/issues/96): tenant-scoped client event identity and retry idempotency for LPAM.
 - [SCH-044 / GitHub #97](https://github.com/CharlesMbillo/SchoolOS-KENYA/issues/97): balanced journal posting with an explicit journal header/posting lifecycle.
 
-## 8. Current implementation evidence and known limits
+## 9. Current implementation evidence and known limits
 
 - The repository contains a PostgreSQL migration runner, tenant transaction helper, database README, and RLS integration test. These are implementation evidence, not proof of production runtime integration.
 - The tenant transaction helper uses transaction-local set_config('app.tenant_id', $1, true); request/worker call-site coverage and pool reuse tests still need verification.
@@ -123,7 +138,7 @@ Nuance:
 - Existing README migration references and actual migration filenames must be reconciled before changing migration order. Applied migrations are immutable; use a new forward migration for schema changes.
 - No claim is made that CI is green, all migrations have been executed in this environment, or the production runtime uses PostgreSQL for every request.
 
-## 9. Traceability and change-control rules
+## 10. Traceability and change-control rules
 
 1. Every issue, PR, migration and test must cite the namespace and exact ID (for example: ADR D-4, GH blocker #12, M5/#25, SCH-006/#55).
 2. Do not reuse ADR decision numbers as GitHub issue labels or module IDs.
@@ -132,12 +147,12 @@ Nuance:
 5. Every migration is forward-only after application; do not edit an applied migration to retrofit schema.
 6. Close work only with linked code, passing tests and evidence. Mark external requirements BLOCKED_EXTERNAL_VALIDATION until authoritative evidence is recorded.
 
-## 10. Sources
+## 11. Sources
 
-- Source ToR and phase baseline: docs/ToR.md (v1.1; sequencing amendment documented here).
+- Source ToR and phase baseline: docs/ToR.md (amended to v1.2 for sequencing).
 - Product requirements: docs/PRD.md (v1.1).
 - Canonical decision register: docs/implementation/decision-register.md (D-1–D-8; all internal approved, external gates OPEN as stated).
-- Original dependency plan: docs/implementation/dependency-plan.md (pre-amendment graph).
+- Dependency plan: docs/implementation/dependency-plan.md (amended sequencing; prior graph retained in Git history).
 - Repository implementation baseline: docs/prompts/PROMPT-008-SCHOOLOS-IMPLEMENTATION-BASELINE.md.
 - Database contract and implementation notes: packages/database/README.md.
 - Tenant transaction helper: server/platform/with-tenant-transaction.ts.
@@ -145,4 +160,4 @@ Nuance:
 - Forward migration: packages/database/migrations/0006_attendance_client_event_id.sql.
 - New work items: SCH-043/#96 and SCH-044/#97.
 - GitHub programme index: issue #95; module epics #20–#30; blockers #12–#19; backlog SCH-001–SCH-042.
-- Canonical ADR/product decision source is docs/implementation/decision-register.md; do not use the reconstructed status table from an earlier draft of this crosswalk.
+- Canonical ADR/product decision source: docs/implementation/decision-register.md; all eight decisions are internally approved and external validation remains OPEN where stated.
