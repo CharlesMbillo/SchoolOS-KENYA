@@ -83,7 +83,7 @@ The server listens on `http://localhost:3000` (health probes at `/healthz` and `
 ### 4. Production OIDC + PostgreSQL Setup (Vercel / Cloud Run)
 
 1. Provision a PostgreSQL 18 database and create `schoolos_migrator` and `schoolos_runtime` roles (`packages/database/README.md`).
-2. Run migrations `0001`–`0005` (`MIGRATION_DATABASE_URL=... npm run db:migrate`), grant `schoolos_app` to `schoolos_runtime`, and verify via `DATABASE_URL=... npm run db:verify`.
+2. Run migrations `0001`–`0006` (`MIGRATION_DATABASE_URL=... npm run db:migrate`), grant `schoolos_app` to `schoolos_runtime`, and verify via `DATABASE_URL=... npm run db:verify`.
 3. Provision an active tenant in `platform.tenants` and user membership in `platform.tenant_memberships` matching your OIDC provider's `(oidc_issuer, oidc_subject)` using the RLS-scoped seeder:
    ```bash
    MIGRATION_DATABASE_URL="..." \
