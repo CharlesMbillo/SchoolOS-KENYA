@@ -5,7 +5,7 @@ Register authority: Product Owner-approved decisions D-1–D-8
 Decision status: **APPROVED — INTERNAL PRODUCT BASELINE**  
 External validation: **OPEN where specified; no external approval is implied.**
 
-This register supersedes the stale decision mapping previously committed in this repository. The D-number meanings below are fixed and must not be reassigned. Approval establishes the internal product direction only; it does not establish government endorsement, regulatory compliance, provider certification, or permission to exchange live data.
+This register supersedes the stale decision mapping previously committed in this repository. The D-number meanings below are fixed and must not be reassigned. GitHub implementation blocker issues #12–#19 are a separate issue-number namespace and must never be described as ADR D-1–D-8. Use the explicit prefix “GH blocker #12” (etc.) when referring to those tracker issues. Approval establishes the internal product direction only; it does not establish government endorsement, regulatory compliance, provider certification, or permission to exchange live data.
 
 | ID | Approved decision | Implementation constraints | External validation status |
 |---|---|---|---|
