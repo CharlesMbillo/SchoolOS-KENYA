@@ -107,11 +107,16 @@ Nuance:
 7. Update/wire all database security tests against current migration names and role grants; repair stale test scripts.
 8. Run migrations and the complete security suite against the supported PostgreSQL version. Do not mark complete from SQL review alone.
 
+### New remediation work items
+- [SCH-043 / GitHub #96](https://github.com/CharlesMbillo/SchoolOS-KENYA/issues/96): tenant-scoped client event identity and retry idempotency for LPAM.
+- [SCH-044 / GitHub #97](https://github.com/CharlesMbillo/SchoolOS-KENYA/issues/97): balanced journal posting with an explicit journal header/posting lifecycle.
+
 ## 8. Current implementation evidence and known limits
 
 - The repository contains a PostgreSQL migration runner, tenant transaction helper, database README, and RLS integration test. These are implementation evidence, not proof of production runtime integration.
 - The tenant transaction helper uses transaction-local set_config('app.tenant_id', $1, true); request/worker call-site coverage and pool reuse tests still need verification.
-- The comprehensive RLS test currently expects the append-only trigger error for an UPDATE even though the runtime role grant excludes UPDATE. The correct app-role result is privilege denial (42501); trigger behaviour needs a separate controlled test (55000).
+- The comprehensive RLS test has been corrected on the working branch: runtime UPDATE denial is asserted as SQLSTATE 42501, and a controlled privileged assertion separately tests append-only trigger SQLSTATE 55000.
+- Forward migration `0006_attendance_client_event_id.sql` adds a non-null client-generated event UUID (backfilled for existing rows) and a tenant-scoped unique index. The repository layer must still resolve duplicate retries to the original event; the SQL constraint alone only prevents duplicate insertion.
 - Do not widen runtime UPDATE/DELETE grants merely to make the trigger test pass.
 - Existing README migration references and actual migration filenames must be reconciled before changing migration order. Applied migrations are immutable; use a new forward migration for schema changes.
 - No claim is made that CI is green, all migrations have been executed in this environment, or the production runtime uses PostgreSQL for every request.
@@ -130,6 +135,8 @@ Nuance:
 - Repository implementation baseline: docs/prompts/PROMPT-008-SCHOOLOS-IMPLEMENTATION-BASELINE.md.
 - Database contract and implementation notes: packages/database/README.md.
 - Tenant transaction helper: server/platform/with-tenant-transaction.ts.
-- RLS test: packages/database/tests/tenant-rls-comprehensive.sql.
+- RLS test: packages/database/tests/tenant-rls-comprehensive.sql (corrected on the working branch).
+- Forward migration: packages/database/migrations/0006_attendance_client_event_id.sql.
+- New work items: SCH-043/#96 and SCH-044/#97.
 - GitHub programme index: issue #95; module epics #20–#30; blockers #12–#19; backlog SCH-001–SCH-042.
 - Reconstructed ADR v1.2: retained project register; original standalone register was not found in the retrieved repository baseline.
