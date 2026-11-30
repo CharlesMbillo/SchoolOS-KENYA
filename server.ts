@@ -10,6 +10,7 @@ const isProduction = process.env.NODE_ENV === 'production';
 
 async function startServer() {
   const app = createApiApp();
+  let viteServer: import('vite').ViteDevServer | undefined;
 
   // Vite dev middleware or production static assets
   if (!isProduction) {
@@ -59,7 +60,7 @@ export function injectQuery(url) {
     });
 
     const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
+    viteServer = await createViteServer({
       server: {
         middlewareMode: true,
         hmr: false,
@@ -68,7 +69,7 @@ export function injectQuery(url) {
       },
       appType: 'spa',
     });
-    app.use(vite.middlewares);
+    app.use(viteServer.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
@@ -81,9 +82,34 @@ export function injectQuery(url) {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`SchoolOS Kenya server listening on http://0.0.0.0:${PORT}`);
   });
+  let shuttingDown = false;
+
+  const shutdown = (signal: NodeJS.Signals) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`Received ${signal}; closing SchoolOS Kenya server.`);
+
+    server.close((serverError) => {
+      void (async () => {
+        if (serverError) {
+          console.error('Failed to close SchoolOS Kenya HTTP server:', serverError);
+          process.exitCode = 1;
+        }
+        try {
+          await viteServer?.close();
+        } catch (error) {
+          console.error('Failed to close Vite dev server:', error);
+          process.exitCode = 1;
+        }
+      })();
+    });
+  };
+
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
 }
 
 startServer().catch((err) => {
