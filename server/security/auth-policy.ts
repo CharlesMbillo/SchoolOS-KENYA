@@ -8,22 +8,22 @@ export function isProduction(env: RuntimeSecurityEnvironment): boolean {
   return env.NODE_ENV === 'production';
 }
 
+export function isPreview(env: RuntimeSecurityEnvironment): boolean {
+  return env.NODE_ENV === 'preview';
+}
+
 /**
- * Synthetic personas are only for explicit non-production demos.
- * Default to the process environment so callers cannot accidentally skip the
- * configured policy by omitting the argument.
+ * Synthetic personas are opt-in for local and preview demos only.
+ * Production remains fail-closed and never permits demo authentication.
  */
 export function isDemoAuthEnabled(
   env: RuntimeSecurityEnvironment = process.env,
 ): boolean {
-  return !isProduction(env) && env.ENABLE_DEMO_AUTH === 'true';
+  if (isProduction(env)) return false;
+  return (isPreview(env) || env.NODE_ENV === 'development' || !env.NODE_ENV)
+    && env.ENABLE_DEMO_AUTH === 'true';
 }
 
-/**
- * Production remains deliberately blocked until a trusted identity adapter is
- * supplied and wired into the request pipeline. An environment flag alone is
- * not proof that an identity provider has authenticated a subject.
- */
 export function assertRuntimeSecurityConfig(
   env: RuntimeSecurityEnvironment,
   trustedIdentityAdapterConfigured: boolean,
@@ -45,9 +45,7 @@ export function resolveSessionSecret(
   env: RuntimeSecurityEnvironment,
   ephemeralDevelopmentSecret: string,
 ): string {
-  if (env.SESSION_SECRET && env.SESSION_SECRET.length >= 32) {
-    return env.SESSION_SECRET;
-  }
+  if (env.SESSION_SECRET && env.SESSION_SECRET.length >= 32) return env.SESSION_SECRET;
   if (isProduction(env)) {
     throw new Error('Production startup blocked: SESSION_SECRET must contain at least 32 characters.');
   }
