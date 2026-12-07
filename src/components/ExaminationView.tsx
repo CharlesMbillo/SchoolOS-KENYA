@@ -20,6 +20,7 @@ import type {
 interface ExaminationViewProps {
   session: AuthSession;
   onNotify: (msg: string, tone?: 'info' | 'error') => void;
+  initialTab?: ExamSubTab;
 }
 
 interface ExamsOverviewPayload {
@@ -33,7 +34,7 @@ interface ExamsOverviewPayload {
   terms: readonly string[];
 }
 
-type ExamSubTab = 'matrix' | 'results' | 'progress';
+export type ExamSubTab = 'matrix' | 'results' | 'progress';
 type ResultsViewMode = 'broad_sheet' | 'per_student' | 'per_subject' | 'per_exam';
 
 function derivePreviewGrade(score: number, maxScore: number): { grade: string; cbc: string } {
@@ -59,12 +60,19 @@ function derivePreviewGrade(score: number, maxScore: number): { grade: string; c
   return { grade, cbc };
 }
 
-export function ExaminationView({ session, onNotify }: ExaminationViewProps) {
+export function ExaminationView({
+  session,
+  onNotify,
+  initialTab = 'matrix',
+}: ExaminationViewProps) {
   const [data, setData] = useState<ExamsOverviewPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [subTab, setSubTab] = useState<ExamSubTab>('matrix');
+  const [subTab, setSubTab] = useState<ExamSubTab>(initialTab);
+  useEffect(() => {
+    setSubTab(initialTab);
+  }, [initialTab]);
   const [resultsMode, setResultsMode] = useState<ResultsViewMode>('broad_sheet');
 
   // Matrix Context Filters

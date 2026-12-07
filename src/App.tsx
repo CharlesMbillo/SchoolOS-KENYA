@@ -24,7 +24,7 @@ import { AccessVerificationView } from './components/AccessVerificationView';
 import { CoDriverDrawer } from './components/CoDriverDrawer';
 import { CommsQueueView, type CommsQueueTab } from './components/CommsQueueView';
 import { DashboardView, type QuickTarget } from './components/DashboardView';
-import { ExaminationView } from './components/ExaminationView';
+import { ExaminationView, type ExamSubTab } from './components/ExaminationView';
 import { FinanceDsfcView, type FinanceTab } from './components/FinanceDsfcView';
 import { HrTransportView, type HrTransportTab } from './components/HrTransportView';
 import { ParentPortalView } from './components/ParentPortalView';
@@ -80,9 +80,24 @@ const ADMIN_NAV_ITEMS: Array<{
 
 const ALL_NAV_ITEMS = [...CORE_NAV_ITEMS, ...ADMIN_NAV_ITEMS];
 
+type ExaminationSubItem =
+  | { label: string; nav: 'exams'; tab: ExamSubTab }
+  | { label: string; nav: 'presence'; tab: PresenceSubTab }
+  | { label: string; nav: 'reports'; tab: ReportTab };
+
+const EXAMINATION_SUB_ITEMS: ExaminationSubItem[] = [
+  { label: 'Mark Entry Matrix', nav: 'exams', tab: 'matrix' },
+  { label: 'Class attendance', nav: 'presence', tab: 'attendance' },
+  { label: 'Subject attendance', nav: 'presence', tab: 'subjects' },
+  { label: 'Attendance Reports', nav: 'reports', tab: 'students' },
+  { label: 'Exam Results', nav: 'exams', tab: 'results' },
+  { label: 'Progress & Performance', nav: 'exams', tab: 'progress' },
+];
+
 export default function App() {
   const [activeNav, setActiveNav] = useState<NavModule>('dashboard');
   const [presenceTab, setPresenceTab] = useState<PresenceSubTab>('attendance');
+  const [examTab, setExamTab] = useState<ExamSubTab>('matrix');
   const [financeTab, setFinanceTab] = useState<FinanceTab>('dsfc');
   const [hrTransportTab, setHrTransportTab] = useState<HrTransportTab>('hr');
   const [commsQueueTab, setCommsQueueTab] = useState<CommsQueueTab>('comms');
@@ -122,6 +137,21 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  function selectExaminationSubItem(item: ExaminationSubItem) {
+    if (item.nav === 'exams') setExamTab(item.tab);
+    else if (item.nav === 'presence') setPresenceTab(item.tab);
+    else setReportTab(item.tab);
+    setActiveNav(item.nav);
+    setMobileNavOpen(false);
+  }
+
+  function isExaminationSubItemActive(item: ExaminationSubItem) {
+    if (activeNav !== item.nav) return false;
+    if (item.nav === 'exams') return examTab === item.tab;
+    if (item.nav === 'presence') return presenceTab === item.tab;
+    return reportTab === item.tab;
+  }
 
   function handleQuickNavigate(target: QuickTarget) {
     setActiveNav(target.nav);
@@ -386,21 +416,47 @@ export default function App() {
             const Icon = item.icon;
             const isActive = activeNav === item.id;
             return (
-              <button
-                key={item.id}
-                onClick={() => {
-                  setActiveNav(item.id);
-                  if (closeMobile) setMobileNavOpen(false);
-                }}
-                className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md transition-colors text-left whitespace-nowrap ${
-                  isActive
-                    ? 'bg-slate-800 text-white'
-                    : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
-              </button>
+              <div key={item.id} className="space-y-1">
+                <button
+                  onClick={() => {
+                    setActiveNav(item.id);
+                    if (closeMobile) setMobileNavOpen(false);
+                  }}
+                  className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md transition-colors text-left whitespace-nowrap ${
+                    isActive
+                      ? 'bg-slate-800 text-white'
+                      : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </button>
+                {item.id === 'exams' && (
+                  <ul
+                    aria-label="Examination submenu"
+                    className="ml-6 pl-3 border-l border-slate-700 space-y-0.5"
+                  >
+                    {EXAMINATION_SUB_ITEMS.map((sub) => {
+                      const subActive = isExaminationSubItemActive(sub);
+                      return (
+                        <li key={`${sub.nav}-${sub.tab}`}>
+                          <button
+                            onClick={() => selectExaminationSubItem(sub)}
+                            aria-current={subActive ? 'page' : undefined}
+                            className={`w-full px-3 py-1.5 text-xs font-medium rounded-md transition-colors text-left whitespace-nowrap ${
+                              subActive
+                                ? 'bg-slate-800 text-white'
+                                : 'text-slate-400 hover:bg-slate-800/60 hover:text-white'
+                            }`}
+                          >
+                            {sub.label}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
             );
           })}
         </div>
@@ -599,7 +655,7 @@ export default function App() {
               />
             )}
             {activeNav === 'exams' && (
-              <ExaminationView session={session} onNotify={notify} />
+              <ExaminationView session={session} initialTab={examTab} onNotify={notify} />
             )}
             {activeNav === 'finance' && (
               <FinanceDsfcView
