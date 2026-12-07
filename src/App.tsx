@@ -296,7 +296,7 @@ export default function App() {
             {isProdBlocked
               ? 'The API server is mounted, and production startup is intentionally blocked until a trusted OIDC identity adapter, strong SESSION_SECRET, and persistent PostgreSQL repositories are configured (D-8). For a Vercel Preview deployment, set ENABLE_DEMO_AUTH=true in the Preview environment only to evaluate the synthetic workspace; never enable it in Production. Locally, use "npm run dev".'
               : isDemoDisabled
-                ? 'Synthetic persona login is opt-in outside production. Set ENABLE_DEMO_AUTH=true in your local .env file and restart the development server for non-production evaluation, or configure a trusted OIDC identity adapter for production.'
+                ? 'Synthetic persona login is opt-in outside production. Locally, set ENABLE_DEMO_AUTH=true in your .env file and restart "npm run dev". On a Vercel Preview deployment, add ENABLE_DEMO_AUTH=true to the Preview environment variables and redeploy, because existing deployments do not pick up new variables. Never enable it in Production; configure a trusted OIDC identity adapter there instead.'
                 : isMissingBackend
                   ? 'This static frontend build cannot reach the SchoolOS Express API (/api/v1/auth/personas returned HTTP 404). Run the full-stack server ("npm run dev" or "npm start"), or configure VITE_API_BASE_URL to point to a running non-production backend. Production deployments require a trusted OIDC identity adapter and PostgreSQL.'
                   : bootError}
