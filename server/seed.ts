@@ -359,6 +359,31 @@ export function createSyntheticSeed(): SeedState {
       assignedTeacherName: 'Josephine Bakari',
       learnerCount: 2,
     },
+    ...Array.from({ length: 9 }, (_, index): SchoolClass => {
+      const gradeNumber = index + 1;
+      return {
+        id: `cls-a-g${gradeNumber}`,
+        tenantId: TENANT_A_ID,
+        schoolId: '11111111-1111-4111-8111-111111110101',
+        code: `G${gradeNumber}`,
+        name: `Grade ${gradeNumber}`,
+        stream: 'Main',
+        assignedTeacherId: '',
+        assignedTeacherName: 'Unassigned',
+        learnerCount: 0,
+      };
+    }),
+    {
+      id: 'cls-a-pg',
+      tenantId: TENANT_A_ID,
+      schoolId: '11111111-1111-4111-8111-111111110101',
+      code: 'PG',
+      name: 'Playgroup',
+      stream: 'Main',
+      assignedTeacherId: '',
+      assignedTeacherName: 'Unassigned',
+      learnerCount: 0,
+    },
   ];
 
   const learners: Learner[] = [

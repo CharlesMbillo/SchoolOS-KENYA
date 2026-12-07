@@ -28,6 +28,9 @@ interface ExamsOverviewPayload {
   learners: Learner[];
   classes: SchoolClass[];
   academicTransitions: AcademicTransitionBatch[];
+  subjects: ReadonlyArray<{ code: string; name: string }>;
+  examTitles: readonly string[];
+  terms: readonly string[];
 }
 
 type ExamSubTab = 'matrix' | 'results' | 'progress';
@@ -65,12 +68,14 @@ export function ExaminationView({ session, onNotify }: ExaminationViewProps) {
   const [resultsMode, setResultsMode] = useState<ResultsViewMode>('broad_sheet');
 
   // Matrix Context Filters
-  const [filterSession] = useState('2026');
+  const [filterSession] = useState('26/27');
   const [filterTerm, setFilterTerm] = useState('Term 3 — 2026');
   const [filterClassId, setFilterClassId] = useState('');
-  const [filterStream, setFilterStream] = useState('');
+  const [filterSubjectCode, setFilterSubjectCode] = useState('');
+  const [filterExamTitle, setFilterExamTitle] = useState('');
   const [selectedAssessmentId, setSelectedAssessmentId] = useState('');
   const [matrixLoaded, setMatrixLoaded] = useState(true);
+  const [creatingAssessment, setCreatingAssessment] = useState(false);
 
   // Batch score draft keyed by learnerId
   const [draftScores, setDraftScores] = useState<Record<string, string>>({});
@@ -92,12 +97,11 @@ export function ExaminationView({ session, onNotify }: ExaminationViewProps) {
       if (defaultAsm) {
         setSelectedAssessmentId(defaultAsm.id);
         setFilterClassId((prev) => prev || defaultAsm.classId);
-        const matchedClass = res.classes.find((c) => c.id === defaultAsm.classId);
-        if (matchedClass) setFilterStream((prev) => prev || matchedClass.stream);
+        setFilterSubjectCode((prev) => prev || defaultAsm.subjectCode);
+        setFilterExamTitle((prev) => prev || defaultAsm.title);
         setSelectedSubjectCode((prev) => prev || defaultAsm.subjectCode);
       } else if (res.classes.length > 0 && !filterClassId) {
         setFilterClassId(res.classes[0].id);
-        setFilterStream(res.classes[0].stream);
       }
 
       if (res.learners.length > 0 && !res.learners.some((l) => l.id === selectedStudentId)) {
@@ -141,26 +145,57 @@ export function ExaminationView({ session, onNotify }: ExaminationViewProps) {
     const asm = data?.assessments.find((a) => a.id === asmId);
     if (asm) {
       setFilterClassId(asm.classId);
-      const cls = data?.classes.find((c) => c.id === asm.classId);
-      if (cls) setFilterStream(cls.stream);
+      setFilterSubjectCode(asm.subjectCode);
+      setFilterExamTitle(asm.title);
+      setSelectedSubjectCode(asm.subjectCode);
       setMatrixLoaded(true);
     }
   }
 
-  function handleLoadMatrix(e: React.FormEvent) {
+  async function handleLoadMatrix(e: React.FormEvent) {
     e.preventDefault();
-    if (!data) return;
-    const match =
-      data.assessments.find(
-        (a) =>
-          (!filterClassId || a.classId === filterClassId) &&
-          (!selectedAssessmentId || a.id === selectedAssessmentId)
-      ) ?? data.assessments.find((a) => a.classId === filterClassId);
-    if (match) {
-      setSelectedAssessmentId(match.id);
+    if (!data || !filterClassId || !filterSubjectCode || !filterExamTitle) {
+      onNotify('Select class, subject and examination before loading the matrix.', 'error');
+      return;
     }
-    setMatrixLoaded(true);
-    onNotify('Mark entry matrix loaded for selected academic context.');
+    const existing = data.assessments.find(
+      (a) =>
+        a.classId === filterClassId &&
+        a.subjectCode === filterSubjectCode &&
+        a.title === filterExamTitle &&
+        a.termLabel === filterTerm
+    );
+    if (existing) {
+      handleSelectAssessment(existing.id);
+      onNotify('Mark entry matrix loaded for selected academic context.');
+      return;
+    }
+
+    setCreatingAssessment(true);
+    try {
+      const created = await apiFetch<Assessment>('/api/v1/exams/assessments', {
+        method: 'POST',
+        body: JSON.stringify({
+          classId: filterClassId,
+          subjectCode: filterSubjectCode,
+          title: filterExamTitle,
+          termLabel: filterTerm,
+        }),
+      });
+      await loadExams();
+      setSelectedAssessmentId(created.id);
+      setSelectedSubjectCode(created.subjectCode);
+      setMatrixLoaded(true);
+      onNotify(`Created ${created.subjectName} assessment for ${created.className} and loaded the matrix.`);
+    } catch (err) {
+      const msg =
+        err instanceof ApiClientError
+          ? `${err.apiError.code}: ${err.apiError.message}`
+          : 'Failed to create the assessment for this matrix.';
+      onNotify(msg, 'error');
+    } finally {
+      setCreatingAssessment(false);
+    }
   }
 
   async function handleSaveMatrix(e: React.FormEvent) {
@@ -225,6 +260,7 @@ export function ExaminationView({ session, onNotify }: ExaminationViewProps) {
   }
 
   const activeAssessment = data?.assessments.find((a) => a.id === selectedAssessmentId);
+  const filterStream = data?.classes.find((c) => c.id === filterClassId)?.stream ?? '';
   const filteredResults = useMemo(() => {
     if (!data) return [];
     return selectedAssessmentId
@@ -425,7 +461,7 @@ export function ExaminationView({ session, onNotify }: ExaminationViewProps) {
 
             <form
               onSubmit={handleLoadMatrix}
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end"
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3 items-end"
             >
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">
@@ -448,8 +484,11 @@ export function ExaminationView({ session, onNotify }: ExaminationViewProps) {
                   onChange={(e) => setFilterTerm(e.target.value)}
                   className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-md bg-white"
                 >
-                  <option value="Term 3 — 2026">Term 3 — 2026</option>
-                  <option value="Term 2 — 2026">Term 2 — 2026</option>
+                  {data.terms.map((term) => (
+                    <option key={term} value={term}>
+                      {term}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -459,14 +498,7 @@ export function ExaminationView({ session, onNotify }: ExaminationViewProps) {
                 </label>
                 <select
                   value={filterClassId}
-                  onChange={(e) => {
-                    const clsId = e.target.value;
-                    setFilterClassId(clsId);
-                    const cls = data.classes.find((c) => c.id === clsId);
-                    if (cls) setFilterStream(cls.stream);
-                    const firstMatchingAsm = data.assessments.find((a) => a.classId === clsId);
-                    if (firstMatchingAsm) setSelectedAssessmentId(firstMatchingAsm.id);
-                  }}
+                  onChange={(e) => setFilterClassId(e.target.value)}
                   className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-md bg-white"
                 >
                   {data.classes.map((c) => (
@@ -484,23 +516,48 @@ export function ExaminationView({ session, onNotify }: ExaminationViewProps) {
                 <input
                   type="text"
                   value={filterStream}
-                  onChange={(e) => setFilterStream(e.target.value)}
-                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md bg-white"
+                  readOnly
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md bg-slate-50 text-slate-700"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                  Examination / Subject
+                <label
+                  htmlFor="filter-examination"
+                  className="block text-[11px] font-medium text-slate-600 mb-1"
+                >
+                  Examination
                 </label>
                 <select
-                  value={selectedAssessmentId}
-                  onChange={(e) => handleSelectAssessment(e.target.value)}
+                  id="filter-examination"
+                  value={filterExamTitle}
+                  onChange={(e) => setFilterExamTitle(e.target.value)}
                   className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-md bg-white"
                 >
-                  {data.assessments.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.subjectCode} · {a.className} — {a.title}
+                  {data.examTitles.map((title) => (
+                    <option key={title} value={title}>
+                      {title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="filter-subject"
+                  className="block text-[11px] font-medium text-slate-600 mb-1"
+                >
+                  Subject
+                </label>
+                <select
+                  id="filter-subject"
+                  value={filterSubjectCode}
+                  onChange={(e) => setFilterSubjectCode(e.target.value)}
+                  className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-md bg-white"
+                >
+                  {data.subjects.map((subject) => (
+                    <option key={subject.code} value={subject.code}>
+                      {subject.name}
                     </option>
                   ))}
                 </select>
@@ -508,9 +565,10 @@ export function ExaminationView({ session, onNotify }: ExaminationViewProps) {
 
               <button
                 type="submit"
-                className="w-full py-2 px-4 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800 whitespace-nowrap"
+                disabled={creatingAssessment}
+                className="w-full py-2 px-4 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap"
               >
-                Load Matrix
+                {creatingAssessment ? 'Loading Matrix' : 'Load Matrix'}
               </button>
             </form>
 

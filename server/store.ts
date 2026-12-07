@@ -1,6 +1,12 @@
 import crypto from 'node:crypto';
 import { resolveSessionSecret } from './security/auth-policy.ts';
 import { createSyntheticSeed, sha256Short, type SeedState } from './seed.ts';
+import {
+  DEFAULT_CBE_RULES_VERSION,
+  EXAM_SUBJECTS,
+  EXAM_TERM_LABELS,
+  EXAM_TITLES,
+} from './exam-catalog.ts';
 import type {
   AttendanceCode,
   AuditEvent,
@@ -15,6 +21,7 @@ import type {
   SocChangeRequest,
   SocIncident,
   SyntheticUser,
+  Assessment,
   AssessmentResult,
   LeaveRequest,
   TripEvent,
@@ -2105,6 +2112,71 @@ class SchoolOsStore {
       summary: `${decision} change ${chg.changeNo} (${chg.title}).`,
     });
     return chg;
+  }
+
+  createAssessment(
+    user: SyntheticUser,
+    body: { classId: string; subjectCode: string; title: string; termLabel: string },
+    correlationId: string
+  ): Assessment {
+    this.requirePermission(user, 'exam.write', correlationId, 'ASSESSMENT', 'NEW');
+    const cls = this.state.classes.find(
+      (c) => c.id === body.classId && c.tenantId === user.tenantId
+    );
+    if (!cls) throw new DomainError(404, 'NOT_FOUND', 'Class not found.');
+    if (user.role === 'TEACHER' && !user.assignedClassIds.includes(cls.id)) {
+      throw new DomainError(403, 'FORBIDDEN', 'Teacher is not assigned to this class.');
+    }
+    const subject = EXAM_SUBJECTS.find((s) => s.code === body.subjectCode);
+    if (!subject) throw new DomainError(400, 'VALIDATION_FAILED', 'Unknown examination subject.');
+    if (!(EXAM_TITLES as readonly string[]).includes(body.title)) {
+      throw new DomainError(400, 'VALIDATION_FAILED', 'Unknown examination.');
+    }
+    if (!(EXAM_TERM_LABELS as readonly string[]).includes(body.termLabel)) {
+      throw new DomainError(400, 'VALIDATION_FAILED', 'Unknown academic term.');
+    }
+
+    const existing = this.state.assessments.find(
+      (a) =>
+        a.tenantId === user.tenantId &&
+        a.classId === cls.id &&
+        a.subjectCode === subject.code &&
+        a.title === body.title &&
+        a.termLabel === body.termLabel
+    );
+    if (existing) return existing;
+
+    const created: Assessment = {
+      id: `asm-${crypto.randomUUID().slice(0, 8)}`,
+      tenantId: user.tenantId,
+      schoolId: cls.schoolId,
+      classId: cls.id,
+      className: cls.name,
+      subjectCode: subject.code,
+      subjectName: subject.name,
+      termLabel: body.termLabel,
+      title: body.title,
+      maxScore: 100,
+      rulesVersion: DEFAULT_CBE_RULES_VERSION,
+      status: 'OPEN',
+    };
+    this.state.assessments.push(created);
+    this.appendAudit({
+      tenantId: user.tenantId,
+      actorType: 'USER',
+      actorId: user.id,
+      actorRole: user.role,
+      action: 'ASSESSMENT_CREATED',
+      entityType: 'ASSESSMENT',
+      entityId: created.id,
+      correlationId,
+      reasonCode: created.rulesVersion,
+      beforeState: null,
+      afterState: { classId: cls.id, subjectCode: subject.code, title: body.title },
+      sensitivityClass: 'CHILD_SENSITIVE',
+      summary: `Created ${subject.code} assessment "${body.title}" for ${cls.name}.`,
+    });
+    return created;
   }
 
   recordAssessmentMark(
