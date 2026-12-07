@@ -9,6 +9,7 @@ import {
 } from '../packages/database/src/identity-repository.ts';
 import { createDatabasePool } from '../packages/database/src/pool.ts';
 import { generateGovernedAdvisory } from './gemini.ts';
+import { EXAM_SUBJECTS, EXAM_TERM_LABELS, EXAM_TITLES } from './exam-catalog.ts';
 import {
   DomainError,
   fromCents,
@@ -1668,7 +1669,24 @@ export function createApiApp(): express.Express {
         learners: store.listLearners(user, authedReq.correlationId),
         classes: store.state.classes.filter((c) => c.tenantId === tId),
         academicTransitions: store.state.academicTransitions.filter((b) => b.tenantId === tId),
+        subjects: EXAM_SUBJECTS,
+        examTitles: EXAM_TITLES,
+        terms: EXAM_TERM_LABELS,
       });
+    } catch (err) {
+      sendDomainError(res, err, authedReq.correlationId);
+    }
+  });
+
+  app.post('/api/v1/exams/assessments', requireAuth as express.RequestHandler, (req, res) => {
+    const authedReq = req as AuthedRequest;
+    try {
+      const assessment = store.createAssessment(
+        authedReq.authUser!,
+        req.body,
+        authedReq.correlationId
+      );
+      res.status(201).json(assessment);
     } catch (err) {
       sendDomainError(res, err, authedReq.correlationId);
     }

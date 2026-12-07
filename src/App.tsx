@@ -24,7 +24,7 @@ import { AccessVerificationView } from './components/AccessVerificationView';
 import { CoDriverDrawer } from './components/CoDriverDrawer';
 import { CommsQueueView, type CommsQueueTab } from './components/CommsQueueView';
 import { DashboardView, type QuickTarget } from './components/DashboardView';
-import { ExaminationView } from './components/ExaminationView';
+import { ExaminationView, type ExamSubTab, type ResultsViewMode } from './components/ExaminationView';
 import { FinanceDsfcView, type FinanceTab } from './components/FinanceDsfcView';
 import { HrTransportView, type HrTransportTab } from './components/HrTransportView';
 import { ParentPortalView } from './components/ParentPortalView';
@@ -80,9 +80,40 @@ const ADMIN_NAV_ITEMS: Array<{
 
 const ALL_NAV_ITEMS = [...CORE_NAV_ITEMS, ...ADMIN_NAV_ITEMS];
 
+type ExaminationSubItem =
+  | { label: string; nav: 'exams'; tab: ExamSubTab; resultsMode?: ResultsViewMode }
+  | { label: string; nav: 'presence'; tab: PresenceSubTab }
+  | { label: string; nav: 'reports'; tab: ReportTab };
+
+type ExaminationNavEntry = ExaminationSubItem | { label: string; children: ExaminationSubItem[] };
+
+const EXAMINATION_NAV_ENTRIES: ExaminationNavEntry[] = [
+  { label: 'Mark Entry Matrix', nav: 'exams', tab: 'matrix' },
+  { label: 'Class attendance', nav: 'presence', tab: 'attendance' },
+  { label: 'Subject attendance', nav: 'presence', tab: 'subjects' },
+  { label: 'Attendance Reports', nav: 'reports', tab: 'students' },
+  { label: 'Exam Results', nav: 'exams', tab: 'results', resultsMode: 'broad_sheet' },
+  {
+    label: 'Academic Reports',
+    children: [
+      { label: 'Per Student', nav: 'exams', tab: 'results', resultsMode: 'per_student' },
+      { label: 'Per Subject', nav: 'exams', tab: 'results', resultsMode: 'per_subject' },
+      { label: 'Per Exam', nav: 'exams', tab: 'results', resultsMode: 'per_exam' },
+      { label: 'Broad Sheet', nav: 'exams', tab: 'results', resultsMode: 'broad_sheet' },
+    ],
+  },
+  { label: 'Progress & Performance', nav: 'exams', tab: 'progress' },
+];
+
+function isExaminationSubItem(entry: ExaminationNavEntry): entry is ExaminationSubItem {
+  return !('children' in entry);
+}
+
 export default function App() {
   const [activeNav, setActiveNav] = useState<NavModule>('dashboard');
   const [presenceTab, setPresenceTab] = useState<PresenceSubTab>('attendance');
+  const [examTab, setExamTab] = useState<ExamSubTab>('matrix');
+  const [examResultsMode, setExamResultsMode] = useState<ResultsViewMode>('broad_sheet');
   const [financeTab, setFinanceTab] = useState<FinanceTab>('dsfc');
   const [hrTransportTab, setHrTransportTab] = useState<HrTransportTab>('hr');
   const [commsQueueTab, setCommsQueueTab] = useState<CommsQueueTab>('comms');
@@ -122,6 +153,48 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  function selectExaminationSubItem(item: ExaminationSubItem) {
+    if (item.nav === 'exams') {
+      setExamTab(item.tab);
+      if (item.resultsMode) setExamResultsMode(item.resultsMode);
+    } else if (item.nav === 'presence') {
+      setPresenceTab(item.tab);
+    } else {
+      setReportTab(item.tab);
+    }
+    setActiveNav(item.nav);
+    setMobileNavOpen(false);
+  }
+
+  function isExaminationSubItemActive(item: ExaminationSubItem) {
+    if (activeNav !== item.nav) return false;
+    if (item.nav === 'exams') {
+      if (examTab !== item.tab) return false;
+      return item.resultsMode === undefined || examResultsMode === item.resultsMode;
+    }
+    if (item.nav === 'presence') return presenceTab === item.tab;
+    return reportTab === item.tab;
+  }
+
+  function renderExaminationSubItem(sub: ExaminationSubItem) {
+    const subActive = isExaminationSubItemActive(sub);
+    return (
+      <li key={sub.label}>
+        <button
+          onClick={() => selectExaminationSubItem(sub)}
+          aria-current={subActive ? 'page' : undefined}
+          className={`w-full px-3 py-1.5 text-xs font-medium rounded-md transition-colors text-left whitespace-nowrap ${
+            subActive
+              ? 'bg-slate-800 text-white'
+              : 'text-slate-400 hover:bg-slate-800/60 hover:text-white'
+          }`}
+        >
+          {sub.label}
+        </button>
+      </li>
+    );
+  }
 
   function handleQuickNavigate(target: QuickTarget) {
     setActiveNav(target.nav);
@@ -296,7 +369,7 @@ export default function App() {
             {isProdBlocked
               ? 'The API server is mounted, and production startup is intentionally blocked until a trusted OIDC identity adapter, strong SESSION_SECRET, and persistent PostgreSQL repositories are configured (D-8). For a Vercel Preview deployment, set ENABLE_DEMO_AUTH=true in the Preview environment only to evaluate the synthetic workspace; never enable it in Production. Locally, use "npm run dev".'
               : isDemoDisabled
-                ? 'Synthetic persona login is opt-in outside production. Set ENABLE_DEMO_AUTH=true in your local .env file and restart the development server for non-production evaluation, or configure a trusted OIDC identity adapter for production.'
+                ? 'Synthetic persona login is opt-in outside production. Locally, set ENABLE_DEMO_AUTH=true in your .env file and restart "npm run dev". On a Vercel Preview deployment, add ENABLE_DEMO_AUTH=true to the Preview environment variables and redeploy, because existing deployments do not pick up new variables. Never enable it in Production; configure a trusted OIDC identity adapter there instead.'
                 : isMissingBackend
                   ? 'This static frontend build cannot reach the SchoolOS Express API (/api/v1/auth/personas returned HTTP 404). Run the full-stack server ("npm run dev" or "npm start"), or configure VITE_API_BASE_URL to point to a running non-production backend. Production deployments require a trusted OIDC identity adapter and PostgreSQL.'
                   : bootError}
@@ -386,21 +459,46 @@ export default function App() {
             const Icon = item.icon;
             const isActive = activeNav === item.id;
             return (
-              <button
-                key={item.id}
-                onClick={() => {
-                  setActiveNav(item.id);
-                  if (closeMobile) setMobileNavOpen(false);
-                }}
-                className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md transition-colors text-left whitespace-nowrap ${
-                  isActive
-                    ? 'bg-slate-800 text-white'
-                    : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
-              </button>
+              <div key={item.id} className="space-y-1">
+                <button
+                  onClick={() => {
+                    setActiveNav(item.id);
+                    if (closeMobile) setMobileNavOpen(false);
+                  }}
+                  className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md transition-colors text-left whitespace-nowrap ${
+                    isActive
+                      ? 'bg-slate-800 text-white'
+                      : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </button>
+                {item.id === 'exams' && (
+                  <ul
+                    aria-label="Examination submenu"
+                    className="ml-6 pl-3 border-l border-slate-700 space-y-0.5"
+                  >
+                    {EXAMINATION_NAV_ENTRIES.map((entry) =>
+                      isExaminationSubItem(entry) ? (
+                        renderExaminationSubItem(entry)
+                      ) : (
+                        <li key={entry.label}>
+                          <p className="px-3 pt-2 pb-1 text-xs font-semibold text-slate-500">
+                            {entry.label}
+                          </p>
+                          <ul
+                            aria-label={`${entry.label} submenu`}
+                            className="ml-3 pl-3 border-l border-slate-700 space-y-0.5"
+                          >
+                            {entry.children.map(renderExaminationSubItem)}
+                          </ul>
+                        </li>
+                      )
+                    )}
+                  </ul>
+                )}
+              </div>
             );
           })}
         </div>
@@ -599,7 +697,12 @@ export default function App() {
               />
             )}
             {activeNav === 'exams' && (
-              <ExaminationView session={session} onNotify={notify} />
+              <ExaminationView
+              session={session}
+              initialTab={examTab}
+              initialResultsMode={examResultsMode}
+              onNotify={notify}
+            />
             )}
             {activeNav === 'finance' && (
               <FinanceDsfcView
