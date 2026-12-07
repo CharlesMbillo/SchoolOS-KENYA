@@ -21,6 +21,7 @@ interface ExaminationViewProps {
   session: AuthSession;
   onNotify: (msg: string, tone?: 'info' | 'error') => void;
   initialTab?: ExamSubTab;
+  initialResultsMode?: ResultsViewMode;
 }
 
 interface ExamsOverviewPayload {
@@ -35,7 +36,7 @@ interface ExamsOverviewPayload {
 }
 
 export type ExamSubTab = 'matrix' | 'results' | 'progress';
-type ResultsViewMode = 'broad_sheet' | 'per_student' | 'per_subject' | 'per_exam';
+export type ResultsViewMode = 'broad_sheet' | 'per_student' | 'per_subject' | 'per_exam';
 
 function derivePreviewGrade(score: number, maxScore: number): { grade: string; cbc: string } {
   const pct = maxScore > 0 ? (score / maxScore) * 100 : 0;
@@ -64,6 +65,7 @@ export function ExaminationView({
   session,
   onNotify,
   initialTab = 'matrix',
+  initialResultsMode = 'broad_sheet',
 }: ExaminationViewProps) {
   const [data, setData] = useState<ExamsOverviewPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -73,7 +75,10 @@ export function ExaminationView({
   useEffect(() => {
     setSubTab(initialTab);
   }, [initialTab]);
-  const [resultsMode, setResultsMode] = useState<ResultsViewMode>('broad_sheet');
+  const [resultsMode, setResultsMode] = useState<ResultsViewMode>(initialResultsMode);
+  useEffect(() => {
+    setResultsMode(initialResultsMode);
+  }, [initialResultsMode]);
 
   // Matrix Context Filters
   const [filterSession] = useState('26/27');
