@@ -52,6 +52,25 @@ test('loadOidcConfigFromEnv fails closed unless OIDC and DATABASE_URL are config
     DATABASE_URL: 'postgres://user:pass@localhost:5432/db',
   });
   assert.equal(valid?.issuerUrl, 'https://accounts.example.ke');
+  const auth0 = loadOidcConfigFromEnv({
+    NODE_ENV: 'production',
+    OIDC_ISSUER_URL: 'https://schoolos-demo.eu.auth0.com/',
+    OIDC_CLIENT_ID: 'client-1',
+    OIDC_CLIENT_SECRET: 'secret-1',
+    OIDC_REDIRECT_URI: 'https://app.example.ke/api/v1/auth/oidc/callback',
+    OIDC_CONNECTION: 'sms',
+    DATABASE_URL: 'postgres://user:pass@localhost:5432/db',
+  });
+  assert.equal(auth0?.connection, 'sms');
+  assert.equal(loadOidcConfigFromEnv({
+    NODE_ENV: 'production',
+    OIDC_ISSUER_URL: 'https://schoolos-demo.eu.auth0.com',
+    OIDC_CLIENT_ID: 'client-1',
+    OIDC_CLIENT_SECRET: 'secret-1',
+    OIDC_REDIRECT_URI: 'https://app.example.ke/api/v1/auth/oidc/callback',
+    OIDC_CONNECTION: 'sms&prompt=none',
+    DATABASE_URL: 'postgres://user:pass@localhost:5432/db',
+  }), null);
 });
 
 test('OIDC adapter enforces PKCE state signing and cryptographic JWKS ID-token verification', async () => {
@@ -97,7 +116,7 @@ test('OIDC adapter enforces PKCE state signing and cryptographic JWKS ID-token v
   };
 
   const adapter = new OidcIdentityAdapter(
-    { issuerUrl: issuer, clientId, clientSecret: 'secret', redirectUri, scopes: 'openid profile email' },
+    { issuerUrl: issuer, clientId, clientSecret: 'secret', redirectUri, scopes: 'openid profile email', connection: 'sms' },
     mockFetch
   );
 
@@ -106,6 +125,7 @@ test('OIDC adapter enforces PKCE state signing and cryptographic JWKS ID-token v
   capturedCodeChallenge = authUrl.searchParams.get('code_challenge') ?? '';
   assert.ok(capturedCodeChallenge.length > 20);
   assert.equal(authUrl.searchParams.get('code_challenge_method'), 'S256');
+  assert.equal(authUrl.searchParams.get('connection'), 'sms');
 
   const tx = adapter.verifySignedTxCookie(authReq.signedTxCookie, sessionSecret);
   assert.throws(() => adapter.verifySignedTxCookie(authReq.signedTxCookie + 'x', sessionSecret));
