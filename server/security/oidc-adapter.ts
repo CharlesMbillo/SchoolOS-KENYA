@@ -6,6 +6,8 @@ export interface OidcConfig {
   clientSecret: string;
   redirectUri: string;
   scopes: string;
+  /** Optional provider-specific authorize parameter; Auth0 SMS passwordless uses `sms`. */
+  connection?: string;
 }
 
 export interface OidcDiscoveryDocument {
@@ -58,10 +60,12 @@ export function loadOidcConfigFromEnv(
   const clientSecret = env.OIDC_CLIENT_SECRET?.trim();
   const redirectUri = env.OIDC_REDIRECT_URI?.trim();
   const databaseUrl = env.DATABASE_URL?.trim();
+  const connection = env.OIDC_CONNECTION?.trim();
 
   if (!issuerUrl || !clientId || !clientSecret || !redirectUri || !databaseUrl) {
     return null;
   }
+  if (connection && !/^[a-z0-9_-]{1,64}$/i.test(connection)) return null;
   if (!isValidHttpUrl(issuerUrl, isProd) || !isValidHttpUrl(redirectUri, isProd)) {
     return null;
   }
@@ -72,6 +76,7 @@ export function loadOidcConfigFromEnv(
     clientSecret,
     redirectUri,
     scopes: env.OIDC_SCOPES?.trim() || 'openid profile email',
+    ...(connection ? { connection } : {}),
   };
 }
 
@@ -186,6 +191,9 @@ export class OidcIdentityAdapter {
     url.searchParams.set('client_id', this.config.clientId);
     url.searchParams.set('redirect_uri', this.config.redirectUri);
     url.searchParams.set('scope', this.config.scopes);
+    if (this.config.connection) {
+      url.searchParams.set('connection', this.config.connection);
+    }
     url.searchParams.set('state', state);
     url.searchParams.set('nonce', nonce);
     url.searchParams.set('code_challenge', codeChallenge);
