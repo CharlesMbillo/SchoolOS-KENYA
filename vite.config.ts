@@ -34,6 +34,8 @@ export default defineConfig(() => {
       },
     },
     server: {
+      // Allow the temporary Vercel sandbox host used for previewing this branch.
+      allowedHosts: ['sb-27ycgydmg8zl.vercel.run'],
       // HMR is disabled in AI Studio iframe to prevent failed WebSocket connections.
       hmr: false,
       watch: null,
