@@ -145,3 +145,16 @@ npm run build
 ```
 
 The repository test script includes `server/security/*.test.ts`, so the Kenyan phone normalization tests and OIDC connection tests are included.
+
+
+## 9. Provider documentation checked
+
+Use the current documentation for the tenant and authentication approach actually selected; provider capabilities can vary by integration:
+
+- Microsoft Entra External ID identity providers and local email OTP: https://learn.microsoft.com/en-us/entra/external-id/customers/concept-authentication-methods-customers
+- Microsoft Entra External ID SMS as an MFA method (not a first factor): https://learn.microsoft.com/en-us/entra/external-id/customers/how-to-multifactor-authentication-customers
+- Auth0 Universal Login and the optional `connection` authorize parameter: https://dev.auth0.com/docs/authenticate/login/auth0-universal-login
+- Auth0 Passwordless SMS start API and required `connection: sms` / `phone_number` fields: https://auth0.com/docs/api/authentication#passwordless
+- Auth0 New Universal Login passwordless identifier-first notes: https://support.auth0.com/center/s/article/Passwordless-login-Not-Triggered-using-the-New-Universal-Login-with-Identifier-First-Profile
+
+**Do not confuse Microsoft Entra workforce SMS sign-in with Entra External ID customer authentication.** The workforce SMS first-factor feature is a different product surface and Microsoft's current documentation says Microsoft-provided SMS/voice authentication is retiring on 1 February 2027: https://learn.microsoft.com/en-us/entra/identity/authentication/howto-authentication-sms-signin
