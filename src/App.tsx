@@ -4,6 +4,7 @@ import {
   Boxes,
   Briefcase,
   ClipboardCheck,
+  ChevronDown,
   FileBarChart2,
   FileSpreadsheet,
   KeyRound,
@@ -130,6 +131,9 @@ export default function App() {
   const [bootError, setBootError] = useState<string | null>(null);
   const [personaDrawerOpen, setPersonaDrawerOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [expandedModules, setExpandedModules] = useState<Partial<Record<NavModule, boolean>>>({});
+  const [academicReportsOpen, setAcademicReportsOpen] = useState(false);
+  const [navigationRevision, setNavigationRevision] = useState(0);
   const [toast, setToast] = useState<{ msg: string; tone: 'info' | 'error' } | null>(null);
 
   function notify(msg: string, tone: 'info' | 'error' = 'info') {
@@ -164,6 +168,7 @@ export default function App() {
       setReportTab(item.tab);
     }
     setActiveNav(item.nav);
+    setNavigationRevision((revision) => revision + 1);
     setMobileNavOpen(false);
   }
 
@@ -448,86 +453,128 @@ export default function App() {
 
   const activeNavMeta = ALL_NAV_ITEMS.find((n) => n.id === activeNav)!;
 
+  const moduleShortcuts: Partial<Record<NavModule, Array<{ label: string; select: () => void }>>> = {
+    presence: [
+      { label: 'Registers & Discrepancies', select: () => setPresenceTab('attendance') },
+      { label: 'Subject Attendance & Reports', select: () => setPresenceTab('subjects') },
+      { label: 'Learners & Guardians', select: () => setPresenceTab('learners') },
+      { label: 'Schools & Campuses', select: () => setPresenceTab('schools') },
+    ],
+    finance: [
+      { label: 'Daily Close (DSFC)', select: () => setFinanceTab('dsfc') },
+      { label: 'Receipts & Suspense', select: () => setFinanceTab('receipts') },
+      { label: 'Structures, Invoices & Write-Offs', select: () => setFinanceTab('structures') },
+      { label: 'Payments, Banks & Channels', select: () => setFinanceTab('webhooks') },
+      { label: 'Expenses & Payables', select: () => setFinanceTab('payables') },
+      { label: 'Bookkeeping, COA & Statements', select: () => setFinanceTab('ledger') },
+    ],
+    hr_transport: [
+      { label: 'Staff HR & Leave Approvals', select: () => setHrTransportTab('hr') },
+      { label: 'Transport Routes & Trip Events', select: () => setHrTransportTab('transport') },
+    ],
+    comms_queue: [
+      { label: 'Guardian Communications', select: () => setCommsQueueTab('comms') },
+      { label: 'SmartSchool Service Queue', select: () => setCommsQueueTab('queue') },
+    ],
+    reports: [
+      { label: 'Overview Hub', select: () => setReportTab('overview') },
+      { label: 'Students', select: () => setReportTab('students') },
+      { label: 'Staff & HR', select: () => setReportTab('staff') },
+      { label: 'Finance & Fees', select: () => setReportTab('finance') },
+      { label: 'Examination', select: () => setReportTab('exams') },
+      { label: 'Transport', select: () => setReportTab('transport') },
+      { label: 'Communication', select: () => setReportTab('comms') },
+    ],
+    soc_grc: [
+      { label: 'SOC Incidents & Changes', select: () => setSocGrcTab('soc') },
+      { label: 'Data Privacy Audit', select: () => setSocGrcTab('privacy') },
+      { label: 'Governed AI Advisory', select: () => setSocGrcTab('ai') },
+      { label: 'Append-Only Audit Trail', select: () => setSocGrcTab('audit') },
+      { label: 'GRC & Kenyan Legal Gates', select: () => setSocGrcTab('grc') },
+      { label: 'Architecture PRD v1.0', select: () => setSocGrcTab('prd') },
+    ],
+  };
+
   function renderNavButtons(closeMobile = false) {
+    function renderModule(item: (typeof ALL_NAV_ITEMS)[number]) {
+      const Icon = item.icon;
+      const isActive = activeNav === item.id;
+      const expanded = !!expandedModules[item.id];
+      const submenuId = `${closeMobile ? 'mobile' : 'desktop'}-${item.id}-submenu`;
+      const selectModule = (select?: () => void) => {
+        select?.();
+        setActiveNav(item.id);
+        if (select) setNavigationRevision((revision) => revision + 1);
+        if (closeMobile) setMobileNavOpen(false);
+      };
+
+      return (
+        <div key={item.id} className="space-y-1">
+          <div className={`flex items-center rounded-md transition-colors ${
+            isActive ? 'bg-slate-800 text-white' : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+          }`}>
+            <button
+              onClick={() => selectModule()}
+              aria-current={isActive ? 'page' : undefined}
+              className="min-w-0 flex-1 flex items-center gap-3 pl-3 py-2 text-sm font-medium text-left"
+            >
+              <Icon className="w-4 h-4 shrink-0" />
+              <span className="truncate">{item.label}</span>
+            </button>
+            <button
+              type="button"
+              aria-label={`${expanded ? 'Collapse' : 'Expand'} ${item.label} menu`}
+              aria-expanded={expanded}
+              aria-controls={submenuId}
+              onClick={() => setExpandedModules((current) => ({ ...current, [item.id]: !current[item.id] }))}
+              className="p-2 rounded-md hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+            >
+              <ChevronDown className={`w-4 h-4 transition-transform ${expanded ? 'rotate-180' : ''}`} />
+            </button>
+          </div>
+          <ul id={submenuId} aria-label={`${item.label} submenu`} hidden={!expanded} className="ml-6 pl-3 border-l border-slate-700 space-y-0.5">
+            {item.id === 'exams' ? EXAMINATION_NAV_ENTRIES.map((entry) =>
+              isExaminationSubItem(entry) ? renderExaminationSubItem(entry) : (
+                <li key={entry.label}>
+                  <button
+                    type="button"
+                    aria-expanded={academicReportsOpen}
+                    aria-controls={`${submenuId}-academic-reports`}
+                    onClick={() => setAcademicReportsOpen((open) => !open)}
+                    className="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-xs font-semibold text-slate-400 hover:text-white text-left"
+                  >
+                    {entry.label}
+                    <ChevronDown className={`w-4 h-4 shrink-0 transition-transform ${academicReportsOpen ? 'rotate-180' : ''}`} />
+                  </button>
+                  <ul id={`${submenuId}-academic-reports`} aria-label={`${entry.label} submenu`} hidden={!academicReportsOpen} className="ml-3 pl-3 border-l border-slate-700 space-y-0.5">
+                    {entry.children.map(renderExaminationSubItem)}
+                  </ul>
+                </li>
+              )
+            ) : (moduleShortcuts[item.id]?.length ? moduleShortcuts[item.id]! : [{ label: `Open ${item.label}`, select: () => {} }]).map((shortcut) => (
+              <li key={shortcut.label}>
+                <button
+                  onClick={() => selectModule(shortcut.select)}
+                  className="w-full px-3 py-1.5 text-xs font-medium rounded-md transition-colors text-left text-slate-400 hover:bg-slate-800/60 hover:text-white"
+                >
+                  {shortcut.label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      );
+    }
+
     return (
       <div className="space-y-5">
         <div className="space-y-1">
-          <div className="px-3 pb-1 text-[11px] font-mono text-slate-400">
-            School Operations
-          </div>
-          {CORE_NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeNav === item.id;
-            return (
-              <div key={item.id} className="space-y-1">
-                <button
-                  onClick={() => {
-                    setActiveNav(item.id);
-                    if (closeMobile) setMobileNavOpen(false);
-                  }}
-                  className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md transition-colors text-left whitespace-nowrap ${
-                    isActive
-                      ? 'bg-slate-800 text-white'
-                      : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
-                  }`}
-                >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{item.label}</span>
-                </button>
-                {item.id === 'exams' && (
-                  <ul
-                    aria-label="Examination submenu"
-                    className="ml-6 pl-3 border-l border-slate-700 space-y-0.5"
-                  >
-                    {EXAMINATION_NAV_ENTRIES.map((entry) =>
-                      isExaminationSubItem(entry) ? (
-                        renderExaminationSubItem(entry)
-                      ) : (
-                        <li key={entry.label}>
-                          <p className="px-3 pt-2 pb-1 text-xs font-semibold text-slate-500">
-                            {entry.label}
-                          </p>
-                          <ul
-                            aria-label={`${entry.label} submenu`}
-                            className="ml-3 pl-3 border-l border-slate-700 space-y-0.5"
-                          >
-                            {entry.children.map(renderExaminationSubItem)}
-                          </ul>
-                        </li>
-                      )
-                    )}
-                  </ul>
-                )}
-              </div>
-            );
-          })}
+          <div className="px-3 pb-1 text-[11px] font-mono text-slate-400">School Operations</div>
+          {CORE_NAV_ITEMS.map(renderModule)}
         </div>
-
         <div className="space-y-1">
-          <div className="px-3 pb-1 text-[11px] font-mono text-slate-400">
-            Administration &amp; Reports
-          </div>
-          {ADMIN_NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeNav === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => {
-                  setActiveNav(item.id);
-                  if (closeMobile) setMobileNavOpen(false);
-                }}
-                className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md transition-colors text-left whitespace-nowrap ${
-                  isActive
-                    ? 'bg-slate-800 text-white'
-                    : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
-              </button>
-            );
-          })}
+          <div className="px-3 pb-1 text-[11px] font-mono text-slate-400">Administration &amp; Reports</div>
+          {ADMIN_NAV_ITEMS.map(renderModule)}
         </div>
       </div>
     );
@@ -596,7 +643,7 @@ export default function App() {
           <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={() => setMobileNavOpen(true)}
-              className="lg:hidden p-1.5 text-slate-600 hover:text-slate-900"
+              className="lg:hidden shrink-0 p-1.5 text-slate-600 hover:text-slate-900"
               aria-label="Open menu"
             >
               <Menu className="w-5 h-5" />
@@ -621,13 +668,13 @@ export default function App() {
               title="Toggle School Co-Driver (Ctrl+Space)"
             >
               <Bot className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Co-Driver</span>
+              <span className="sr-only lg:not-sr-only">Co-Driver</span>
             </button>
             {authMode === 'OIDC' ? (
               <>
                 <span className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium border border-slate-200 bg-slate-50 rounded-md text-slate-700 whitespace-nowrap shrink-0">
                   <UserCheck className="w-3.5 h-3.5" />
-                  <span>{session.user.roleLabel}</span>
+                  <span className="sr-only lg:not-sr-only">{session.user.roleLabel}</span>
                 </span>
                 <button
                   onClick={() => {
@@ -646,7 +693,7 @@ export default function App() {
                   className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium border border-slate-300 rounded-md text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
                 >
                   <UserCheck className="w-3.5 h-3.5" />
-                  <span>{session.user.roleLabel}</span>
+                  <span className="sr-only lg:not-sr-only">{session.user.roleLabel}</span>
                 </button>
                 <button
                   onClick={handleResetDemo}
@@ -680,7 +727,7 @@ export default function App() {
         )}
 
         <div className="flex-1 overflow-y-auto">
-          <main className="p-4 lg:p-8 max-w-[1380px] w-full mx-auto">
+          <main key={navigationRevision} className="p-4 lg:p-8 max-w-[1380px] w-full mx-auto">
             {activeNav === 'dashboard' && (
               <DashboardView
                 session={session}
