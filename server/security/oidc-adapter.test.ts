@@ -101,14 +101,20 @@ test('OIDC adapter enforces PKCE state signing and cryptographic JWKS ID-token v
     mockFetch
   );
 
-  const authReq = await adapter.createAuthorizationRequest(sessionSecret);
+  await assert.rejects(() => adapter.createAuthorizationRequest(sessionSecret, '../invalid'), /school slug/);
+  const authReq = await adapter.createAuthorizationRequest(sessionSecret, 'acacia-ridge');
   const authUrl = new URL(authReq.authorizationUrl);
   capturedCodeChallenge = authUrl.searchParams.get('code_challenge') ?? '';
   assert.ok(capturedCodeChallenge.length > 20);
   assert.equal(authUrl.searchParams.get('code_challenge_method'), 'S256');
 
   const tx = adapter.verifySignedTxCookie(authReq.signedTxCookie, sessionSecret);
+  assert.equal(tx.tenantSlug, 'acacia-ridge');
   assert.throws(() => adapter.verifySignedTxCookie(authReq.signedTxCookie + 'x', sessionSecret));
+  const [encodedTx, signature] = authReq.signedTxCookie.split('.');
+  const alteredTx = Buffer.from(JSON.stringify({ ...tx, tenantSlug: 'coastline-prep' })).toString('base64url');
+  assert.notEqual(encodedTx, alteredTx);
+  assert.throws(() => adapter.verifySignedTxCookie(`${alteredTx}.${signature}`, sessionSecret), /signature/);
 
   mintedToken = signJwtRs256(
     privateKey,

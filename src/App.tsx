@@ -427,15 +427,29 @@ export default function App() {
               {oidcError}
             </div>
           )}
-          <div className="flex items-center gap-3 pt-1">
-            <a
-              href={resolveApiUrl('/api/v1/auth/oidc/login')}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800 whitespace-nowrap"
+          <form action={resolveApiUrl('/api/v1/auth/oidc/login')} method="get" className="flex flex-col gap-3 pt-1">
+            <label htmlFor="school-slug" className="text-sm font-medium text-slate-900">School slug</label>
+            <input
+              id="school-slug"
+              name="slug"
+              type="text"
+              required
+              maxLength={63}
+              pattern="[a-z0-9]+(-[a-z0-9]+)*"
+              autoComplete="organization"
+              placeholder="e.g. acacia-ridge"
+              aria-describedby="school-slug-help"
+              className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-2 focus:outline-offset-2 focus:outline-slate-900"
+            />
+            <p id="school-slug-help" className="text-sm text-slate-600">Use the lowercase school slug provided by your administrator.</p>
+            <button
+              type="submit"
+              className="inline-flex w-fit items-center gap-2 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
             >
-              <KeyRound className="w-3.5 h-3.5" />
-              <span>Sign in with School Identity (OIDC)</span>
-            </a>
-          </div>
+              <KeyRound className="w-4 h-4" />
+              <span>Continue with School Identity</span>
+            </button>
+          </form>
         </div>
       </div>
     );

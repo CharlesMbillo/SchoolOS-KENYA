@@ -20,9 +20,10 @@ export interface ResolvedTenantMembership {
 export async function resolveOidcMembership(
   pool: Pool,
   issuer: string,
-  subject: string
+  subject: string,
+  tenantSlug: string
 ): Promise<ResolvedTenantMembership | null> {
-  if (!issuer || !subject) {
+  if (!issuer || !subject || !tenantSlug) {
     return null;
   }
 
@@ -50,12 +51,12 @@ export async function resolveOidcMembership(
       JOIN platform.tenants t ON t.id = m.tenant_id
       WHERE m.oidc_issuer = $1
         AND m.oidc_subject = $2
+        AND t.tenant_key = $3
         AND m.status = 'ACTIVE'
         AND t.status = 'ACTIVE'
-      ORDER BY m.created_at ASC
       LIMIT 1
       `,
-      [issuer, subject]
+      [issuer, subject, tenantSlug]
     );
     await client.query('COMMIT');
     const row = result.rows[0];
