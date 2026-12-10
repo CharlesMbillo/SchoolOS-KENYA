@@ -61,8 +61,9 @@ test('production remains blocked until a trusted adapter is supplied', () => {
     () => assertRuntimeSecurityConfig({ NODE_ENV: 'production', SESSION_SECRET: 's'.repeat(40) }, false),
     /trusted identity adapter/,
   );
-  assert.doesNotThrow(
+  assert.throws(
     () => assertRuntimeSecurityConfig({ NODE_ENV: 'production', SESSION_SECRET: 's'.repeat(40) }, true),
+    /persistent domain repositories are not implemented/,
   );
 });
 
