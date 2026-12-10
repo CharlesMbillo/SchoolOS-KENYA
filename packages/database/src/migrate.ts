@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
+import { matchesAppliedChecksum, migrationChecksum, stripMigrationTransaction } from './migration-utils.js';
 
 const root = fileURLToPath(new URL('../migrations/', import.meta.url));
 const connectionString = process.env.MIGRATION_DATABASE_URL;
@@ -25,15 +25,14 @@ try {
     const names = (await readdir(root)).filter((name) => /^\d+_[a-z0-9_-]+\.sql$/.test(name)).sort();
     for (const name of names) {
       const sql = await readFile(join(root, name), 'utf8');
-      const checksum = createHash('sha256').update(sql).digest('hex');
+      const checksum = migrationChecksum(sql);
       const existing = await client.query('SELECT checksum FROM platform.schema_migrations WHERE version = $1', [name]);
       if (existing.rowCount) {
-        if (existing.rows[0].checksum !== checksum) throw new Error(`Applied migration checksum changed: ${name}`);
+        if (!matchesAppliedChecksum(name, sql, existing.rows[0].checksum)) throw new Error(`Applied migration checksum changed: ${name}`);
         continue;
       }
-      // Migration files are authored with explicit BEGIN/COMMIT. Strip those wrappers
-      // so the runner can atomically apply SQL and record its checksum together.
-      const transactionalSql = sql.replace(/^\s*BEGIN\s*;\s*/i, '').replace(/\s*COMMIT\s*;\s*$/i, '');
+      // Strip file wrappers so SQL and its checksum commit in the same transaction.
+      const transactionalSql = stripMigrationTransaction(sql);
       await client.query('BEGIN');
       try {
         await client.query(transactionalSql);
