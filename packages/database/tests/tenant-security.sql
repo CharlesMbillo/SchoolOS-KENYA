@@ -11,7 +11,7 @@ $$;
 
 GRANT USAGE ON SCHEMA platform, finance, payments, attendance TO schoolos_security_test_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON
-  platform.tenants, platform.audit_logs, platform.outbox_events,
+  platform.tenants, platform.tenant_memberships, platform.audit_logs, platform.outbox_events,
   platform.outbox_delivery, finance.journal_lines,
   payments.payment_events, attendance.attendance_events
 TO schoolos_security_test_app;
