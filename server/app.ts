@@ -21,6 +21,7 @@ import {
 } from './store.ts';
 import type { RoleCode, SyntheticUser } from './types.ts';
 import { assertRuntimeSecurityConfig, isDemoAuthEnabled } from './security/auth-policy.ts';
+import { isValidTenantSlug } from './security/tenant-slug.ts';
 import {
   loadOidcConfigFromEnv,
   OidcIdentityAdapter,
@@ -240,9 +241,14 @@ export function createApiApp(): express.Express {
       });
       return;
     }
+    const tenantSlug = req.query.slug;
+    if (!isValidTenantSlug(tenantSlug)) {
+      res.status(400).json({ error: { code: 'INVALID_SCHOOL_SLUG', message: 'Enter a valid school slug.' } });
+      return;
+    }
     try {
       const { authorizationUrl, signedTxCookie } =
-        await oidcRuntime.adapter.createAuthorizationRequest(getSessionSecret());
+        await oidcRuntime.adapter.createAuthorizationRequest(getSessionSecret(), tenantSlug);
       res.setHeader(
         'Set-Cookie',
         buildCookieString(OIDC_TX_COOKIE_NAME, signedTxCookie, {
@@ -295,12 +301,13 @@ export function createApiApp(): express.Express {
       const membership = await resolveOidcMembership(
         oidcRuntime.pool,
         identity.issuer,
-        identity.subject
+        identity.subject,
+        tx.tenantSlug
       );
       if (!membership) {
         res.redirect(
           302,
-          '/?oidc_error=No+active+school+tenant+membership+is+provisioned+for+this+OIDC+account.'
+          '/?oidc_error=No+active+membership+for+this+school+and+account.'
         );
         return;
       }

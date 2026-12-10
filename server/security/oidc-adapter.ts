@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { isValidTenantSlug } from './tenant-slug.ts';
 
 export interface OidcConfig {
   issuerUrl: string;
@@ -33,6 +34,7 @@ export interface OidcTxState {
   state: string;
   nonce: string;
   codeVerifier: string;
+  tenantSlug: string;
   exp: number;
 }
 
@@ -162,10 +164,13 @@ export class OidcIdentityAdapter {
     return body.keys;
   }
 
-  async createAuthorizationRequest(sessionSecret: string): Promise<{
+  async createAuthorizationRequest(sessionSecret: string, tenantSlug: string): Promise<{
     authorizationUrl: string;
     signedTxCookie: string;
   }> {
+    if (!isValidTenantSlug(tenantSlug)) {
+      throw new Error('Invalid school slug.');
+    }
     const discovery = await this.getDiscovery();
     const state = crypto.randomBytes(24).toString('base64url');
     const nonce = crypto.randomBytes(24).toString('base64url');
@@ -176,6 +181,7 @@ export class OidcIdentityAdapter {
       state,
       nonce,
       codeVerifier,
+      tenantSlug,
       exp: Date.now() + 10 * 60 * 1000,
     };
     const body = toBase64Url(JSON.stringify(tx));
@@ -210,7 +216,7 @@ export class OidcIdentityAdapter {
       throw new Error('Invalid OIDC transaction cookie signature.');
     }
     const tx = parseJsonBase64Url<OidcTxState>(body);
-    if (!tx.state || !tx.nonce || !tx.codeVerifier || Date.now() > tx.exp) {
+    if (!tx.state || !tx.nonce || !tx.codeVerifier || !isValidTenantSlug(tx.tenantSlug) || typeof tx.exp !== 'number' || Date.now() > tx.exp) {
       throw new Error('OIDC transaction state expired or incomplete.');
     }
     return tx;

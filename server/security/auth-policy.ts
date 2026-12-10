@@ -42,6 +42,7 @@ export function assertRuntimeSecurityConfig(
     if (!trustedIdentityAdapterConfigured) {
       throw new Error('Production startup blocked: a trusted identity adapter is not configured.');
     }
+    throw new Error('Production startup blocked: persistent domain repositories are not implemented; the application still uses synthetic in-memory data.');
   }
 }
 
