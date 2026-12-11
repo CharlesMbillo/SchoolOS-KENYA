@@ -3,6 +3,10 @@ import {
   Bot,
   Boxes,
   Briefcase,
+  ChevronDown,
+  ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   ClipboardCheck,
   FileBarChart2,
   FileSpreadsheet,
@@ -20,7 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { ApiClientError, apiFetch, resolveApiUrl, setMemoryAuthToken } from './api/client';
-import { AccessVerificationView } from './components/AccessVerificationView';
+import { AccessVerificationView, type AccessTab } from './components/AccessVerificationView';
 import { CoDriverDrawer } from './components/CoDriverDrawer';
 import { CommsQueueView, type CommsQueueTab } from './components/CommsQueueView';
 import { DashboardView, type QuickTarget } from './components/DashboardView';
@@ -80,33 +84,164 @@ const ADMIN_NAV_ITEMS: Array<{
 
 const ALL_NAV_ITEMS = [...CORE_NAV_ITEMS, ...ADMIN_NAV_ITEMS];
 
-type ExaminationSubItem =
-  | { label: string; nav: 'exams'; tab: ExamSubTab; resultsMode?: ResultsViewMode }
-  | { label: string; nav: 'presence'; tab: PresenceSubTab }
-  | { label: string; nav: 'reports'; tab: ReportTab };
+type NavGroupId = 'operations' | 'admin';
 
-type ExaminationNavEntry = ExaminationSubItem | { label: string; children: ExaminationSubItem[] };
+type NavActionTarget =
+  | { nav: 'dashboard'; sectionId?: string }
+  | { nav: 'presence'; tab: PresenceSubTab }
+  | { nav: 'exams'; tab: ExamSubTab; resultsMode?: ResultsViewMode }
+  | { nav: 'finance'; tab: FinanceTab }
+  | { nav: 'procurement'; sectionId?: string }
+  | { nav: 'hr_transport'; tab: HrTransportTab }
+  | { nav: 'comms_queue'; tab: CommsQueueTab }
+  | { nav: 'parent_portal'; sectionId?: string }
+  | { nav: 'access'; tab: AccessTab }
+  | { nav: 'settings'; sectionId?: string }
+  | { nav: 'reports'; tab: ReportTab }
+  | { nav: 'soc_grc'; tab: SocGrcTab };
 
-const EXAMINATION_NAV_ENTRIES: ExaminationNavEntry[] = [
-  { label: 'Mark Entry Matrix', nav: 'exams', tab: 'matrix' },
-  { label: 'Class attendance', nav: 'presence', tab: 'attendance' },
-  { label: 'Subject attendance', nav: 'presence', tab: 'subjects' },
-  { label: 'Attendance Reports', nav: 'reports', tab: 'students' },
-  { label: 'Exam Results', nav: 'exams', tab: 'results', resultsMode: 'broad_sheet' },
-  {
-    label: 'Academic Reports',
-    children: [
-      { label: 'Per Student', nav: 'exams', tab: 'results', resultsMode: 'per_student' },
-      { label: 'Per Subject', nav: 'exams', tab: 'results', resultsMode: 'per_subject' },
-      { label: 'Per Exam', nav: 'exams', tab: 'results', resultsMode: 'per_exam' },
-      { label: 'Broad Sheet', nav: 'exams', tab: 'results', resultsMode: 'broad_sheet' },
-    ],
-  },
-  { label: 'Progress & Performance', nav: 'exams', tab: 'progress' },
-];
+interface ModuleMenuLeaf {
+  id: string;
+  label: string;
+  target: NavActionTarget;
+}
 
-function isExaminationSubItem(entry: ExaminationNavEntry): entry is ExaminationSubItem {
-  return !('children' in entry);
+interface ModuleMenuGroup {
+  id: string;
+  label: string;
+  children: ModuleMenuLeaf[];
+}
+
+type ModuleMenuEntry = ModuleMenuLeaf | ModuleMenuGroup;
+
+function isModuleMenuLeaf(entry: ModuleMenuEntry): entry is ModuleMenuLeaf {
+  return 'target' in entry;
+}
+
+const MODULE_SUBMENUS: Record<NavModule, ModuleMenuEntry[]> = {
+  dashboard: [
+    { id: 'dash-start', label: 'Operations Overview', target: { nav: 'dashboard', sectionId: 'dash-start-here' } },
+    { id: 'dash-analytics', label: 'Analytics & Enrollment', target: { nav: 'dashboard', sectionId: 'dash-analytics' } },
+    { id: 'dash-payments', label: 'Recent Fee Payments', target: { nav: 'dashboard', sectionId: 'dash-payments' } },
+    {
+      id: 'dashboard:modules',
+      label: 'System Modules',
+      children: [
+        { id: 'dash-modules', label: 'Module Directory', target: { nav: 'dashboard', sectionId: 'dash-modules' } },
+        { id: 'dash-approvals', label: 'Maker-Checker Queue', target: { nav: 'dashboard', sectionId: 'dash-approvals' } },
+      ],
+    },
+  ],
+  presence: [
+    { id: 'pres-attendance', label: 'Class Registers', target: { nav: 'presence', tab: 'attendance' } },
+    { id: 'pres-subjects', label: 'Subject Attendance', target: { nav: 'presence', tab: 'subjects' } },
+    { id: 'pres-learners', label: 'Learners & Guardians', target: { nav: 'presence', tab: 'learners' } },
+    { id: 'pres-schools', label: 'Schools & Streams', target: { nav: 'presence', tab: 'schools' } },
+  ],
+  exams: [
+    { id: 'exam-matrix', label: 'Mark Entry Matrix', target: { nav: 'exams', tab: 'matrix' } },
+    { id: 'exam-class-att', label: 'Class attendance', target: { nav: 'presence', tab: 'attendance' } },
+    { id: 'exam-subj-att', label: 'Subject attendance', target: { nav: 'presence', tab: 'subjects' } },
+    { id: 'exam-att-rep', label: 'Attendance Reports', target: { nav: 'reports', tab: 'students' } },
+    { id: 'exam-results', label: 'Exam Results', target: { nav: 'exams', tab: 'results', resultsMode: 'broad_sheet' } },
+    {
+      id: 'exams:academic-reports',
+      label: 'Academic Reports',
+      children: [
+        { id: 'exam-per-student', label: 'Per Student', target: { nav: 'exams', tab: 'results', resultsMode: 'per_student' } },
+        { id: 'exam-per-subject', label: 'Per Subject', target: { nav: 'exams', tab: 'results', resultsMode: 'per_subject' } },
+        { id: 'exam-per-exam', label: 'Per Exam', target: { nav: 'exams', tab: 'results', resultsMode: 'per_exam' } },
+        { id: 'exam-broad-sheet', label: 'Broad Sheet', target: { nav: 'exams', tab: 'results', resultsMode: 'broad_sheet' } },
+      ],
+    },
+    { id: 'exam-progress', label: 'Progress & Performance', target: { nav: 'exams', tab: 'progress' } },
+  ],
+  finance: [
+    { id: 'fin-dsfc', label: 'Daily Close (DSFC)', target: { nav: 'finance', tab: 'dsfc' } },
+    { id: 'fin-receipts', label: 'Receipts & Suspense', target: { nav: 'finance', tab: 'receipts' } },
+    { id: 'fin-structures', label: 'Fee Structures & Billing', target: { nav: 'finance', tab: 'structures' } },
+    {
+      id: 'finance:treasury',
+      label: 'Treasury & Ledgers',
+      children: [
+        { id: 'fin-webhooks', label: 'Intents & Webhooks', target: { nav: 'finance', tab: 'webhooks' } },
+        { id: 'fin-payables', label: 'Suppliers & Payables', target: { nav: 'finance', tab: 'payables' } },
+        { id: 'fin-ledger', label: 'General Ledger & Close', target: { nav: 'finance', tab: 'ledger' } },
+      ],
+    },
+  ],
+  procurement: [
+    { id: 'proc-req', label: 'Requisitions & POs', target: { nav: 'procurement', sectionId: 'proc-requisitions' } },
+    { id: 'proc-inv', label: 'Stores Inventory', target: { nav: 'procurement', sectionId: 'proc-inventory' } },
+    { id: 'proc-assets', label: 'Fixed Assets Register', target: { nav: 'procurement', sectionId: 'proc-assets' } },
+  ],
+  hr_transport: [
+    { id: 'hr-staff', label: 'HR & Leave Approvals', target: { nav: 'hr_transport', tab: 'hr' } },
+    { id: 'hr-transport', label: 'Transport & Fleet Safety', target: { nav: 'hr_transport', tab: 'transport' } },
+  ],
+  comms_queue: [
+    { id: 'comms-sms', label: 'Consent-Gated Messaging', target: { nav: 'comms_queue', tab: 'comms' } },
+    { id: 'comms-queue', label: 'SmartSchool Queue', target: { nav: 'comms_queue', tab: 'queue' } },
+  ],
+  parent_portal: [
+    { id: 'par-summary', label: 'Dependants & Summary', target: { nav: 'parent_portal', sectionId: 'parent-summary' } },
+    { id: 'par-finance', label: 'Invoices & Receipts', target: { nav: 'parent_portal', sectionId: 'parent-finance' } },
+    { id: 'par-academics', label: 'Assessments & Attendance', target: { nav: 'parent_portal', sectionId: 'parent-academics' } },
+    { id: 'par-queue', label: 'Campus Appointments', target: { nav: 'parent_portal', sectionId: 'parent-appointments' } },
+  ],
+  access: [
+    { id: 'acc-guardians', label: 'Guardian Verification', target: { nav: 'access', tab: 'guardians' } },
+    { id: 'acc-users', label: 'Tenant Users & Scope', target: { nav: 'access', tab: 'users' } },
+    { id: 'acc-roles', label: 'RBAC Role Matrix', target: { nav: 'access', tab: 'roles' } },
+  ],
+  settings: [
+    { id: 'set-term', label: 'Academic Term Setup', target: { nav: 'settings', sectionId: 'settings-term' } },
+    { id: 'set-policy', label: 'DSFC & AI Policy', target: { nav: 'settings', sectionId: 'settings-governance' } },
+  ],
+  reports: [
+    { id: 'rep-overview', label: 'Executive Overview', target: { nav: 'reports', tab: 'overview' } },
+    {
+      id: 'reports:operational',
+      label: 'Operational Reports',
+      children: [
+        { id: 'rep-students', label: 'Students & Attendance', target: { nav: 'reports', tab: 'students' } },
+        { id: 'rep-staff', label: 'Staff & Leave', target: { nav: 'reports', tab: 'staff' } },
+        { id: 'rep-finance', label: 'Finance & Collections', target: { nav: 'reports', tab: 'finance' } },
+        { id: 'rep-exams', label: 'Exams & Competency', target: { nav: 'reports', tab: 'exams' } },
+        { id: 'rep-transport', label: 'Transport & Safety', target: { nav: 'reports', tab: 'transport' } },
+        { id: 'rep-comms', label: 'Communications Log', target: { nav: 'reports', tab: 'comms' } },
+      ],
+    },
+  ],
+  soc_grc: [
+    { id: 'soc-incidents', label: 'SOC Incidents & Changes', target: { nav: 'soc_grc', tab: 'soc' } },
+    { id: 'soc-privacy', label: 'Data Privacy Audit', target: { nav: 'soc_grc', tab: 'privacy' } },
+    { id: 'soc-ai', label: 'Governed AI Advisory', target: { nav: 'soc_grc', tab: 'ai' } },
+    {
+      id: 'soc_grc:assurance',
+      label: 'Assurance & Compliance',
+      children: [
+        { id: 'soc-audit', label: 'Append-Only Audit Trail', target: { nav: 'soc_grc', tab: 'audit' } },
+        { id: 'soc-grc', label: 'GRC & Kenyan Legal Gates', target: { nav: 'soc_grc', tab: 'grc' } },
+        { id: 'soc-prd', label: 'Architecture PRD v1.0', target: { nav: 'soc_grc', tab: 'prd' } },
+      ],
+    },
+  ],
+};
+
+const ALL_SUBGROUP_IDS = Object.values(MODULE_SUBMENUS)
+  .flat()
+  .filter((entry): entry is ModuleMenuGroup => !isModuleMenuLeaf(entry))
+  .map((group) => group.id);
+
+function buildBooleanMap<T extends string>(keys: readonly T[], value: boolean): Record<T, boolean> {
+  return keys.reduce(
+    (acc, key) => {
+      acc[key] = value;
+      return acc;
+    },
+    {} as Record<T, boolean>
+  );
 }
 
 export default function App() {
@@ -117,8 +252,26 @@ export default function App() {
   const [financeTab, setFinanceTab] = useState<FinanceTab>('dsfc');
   const [hrTransportTab, setHrTransportTab] = useState<HrTransportTab>('hr');
   const [commsQueueTab, setCommsQueueTab] = useState<CommsQueueTab>('comms');
+  const [accessTab, setAccessTab] = useState<AccessTab>('guardians');
   const [reportTab, setReportTab] = useState<ReportTab>('overview');
   const [socGrcTab, setSocGrcTab] = useState<SocGrcTab>('soc');
+  const [scrollTarget, setScrollTarget] = useState<{
+    nav: NavModule;
+    id: string;
+    seq: number;
+  } | null>(null);
+
+  const [expandedGroups, setExpandedGroups] = useState<Record<NavGroupId, boolean>>({
+    operations: true,
+    admin: true,
+  });
+  const [expandedModules, setExpandedModules] = useState<Record<NavModule, boolean>>(() => ({
+    ...buildBooleanMap(ALL_NAV_ITEMS.map((item) => item.id), false),
+    exams: true,
+  }));
+  const [expandedSubgroups, setExpandedSubgroups] = useState<Record<string, boolean>>(() =>
+    buildBooleanMap(ALL_SUBGROUP_IDS, true)
+  );
 
   const [coDriverOpen, setCoDriverOpen] = useState(true);
   const [tenants, setTenants] = useState<Tenant[]>([]);
@@ -154,50 +307,108 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  function selectExaminationSubItem(item: ExaminationSubItem) {
-    if (item.nav === 'exams') {
-      setExamTab(item.tab);
-      if (item.resultsMode) setExamResultsMode(item.resultsMode);
-    } else if (item.nav === 'presence') {
-      setPresenceTab(item.tab);
-    } else {
-      setReportTab(item.tab);
-    }
-    setActiveNav(item.nav);
-    setMobileNavOpen(false);
+  const hasAnyExpanded =
+    expandedGroups.operations ||
+    expandedGroups.admin ||
+    Object.values(expandedModules).some(Boolean);
+
+  function toggleAllMenus() {
+    const nextExpanded = !hasAnyExpanded;
+    setExpandedGroups({ operations: nextExpanded, admin: nextExpanded });
+    setExpandedModules(buildBooleanMap(ALL_NAV_ITEMS.map((item) => item.id), nextExpanded));
+    setExpandedSubgroups(buildBooleanMap(ALL_SUBGROUP_IDS, nextExpanded));
   }
 
-  function isExaminationSubItemActive(item: ExaminationSubItem) {
-    if (activeNav !== item.nav) return false;
-    if (item.nav === 'exams') {
-      if (examTab !== item.tab) return false;
-      return item.resultsMode === undefined || examResultsMode === item.resultsMode;
-    }
-    if (item.nav === 'presence') return presenceTab === item.tab;
-    return reportTab === item.tab;
+  function toggleGroup(groupId: NavGroupId) {
+    setExpandedGroups((prev) => ({ ...prev, [groupId]: !prev[groupId] }));
   }
 
-  function renderExaminationSubItem(sub: ExaminationSubItem) {
-    const subActive = isExaminationSubItemActive(sub);
-    return (
-      <li key={sub.label}>
-        <button
-          onClick={() => selectExaminationSubItem(sub)}
-          aria-current={subActive ? 'page' : undefined}
-          className={`w-full px-3 py-1.5 text-xs font-medium rounded-md transition-colors text-left whitespace-nowrap ${
-            subActive
-              ? 'bg-slate-800 text-white'
-              : 'text-slate-400 hover:bg-slate-800/60 hover:text-white'
-          }`}
-        >
-          {sub.label}
-        </button>
-      </li>
-    );
+  function toggleModule(moduleId: NavModule) {
+    setExpandedModules((prev) => ({ ...prev, [moduleId]: !prev[moduleId] }));
+  }
+
+  function toggleSubgroup(subgroupId: string) {
+    setExpandedSubgroups((prev) => ({ ...prev, [subgroupId]: !prev[subgroupId] }));
+  }
+
+  function selectMenuTarget(target: NavActionTarget, closeMobile = false) {
+    switch (target.nav) {
+      case 'dashboard':
+      case 'procurement':
+      case 'parent_portal':
+      case 'settings':
+        if (target.sectionId) {
+          const sectionId = target.sectionId;
+          setScrollTarget((prev) => ({
+            nav: target.nav,
+            id: sectionId,
+            seq: (prev?.seq ?? 0) + 1,
+          }));
+        }
+        break;
+      case 'presence':
+        setPresenceTab(target.tab);
+        break;
+      case 'exams':
+        setExamTab(target.tab);
+        if (target.resultsMode) setExamResultsMode(target.resultsMode);
+        break;
+      case 'finance':
+        setFinanceTab(target.tab);
+        break;
+      case 'hr_transport':
+        setHrTransportTab(target.tab);
+        break;
+      case 'comms_queue':
+        setCommsQueueTab(target.tab);
+        break;
+      case 'access':
+        setAccessTab(target.tab);
+        break;
+      case 'reports':
+        setReportTab(target.tab);
+        break;
+      case 'soc_grc':
+        setSocGrcTab(target.tab);
+        break;
+    }
+    setActiveNav(target.nav);
+    setExpandedModules((prev) => ({ ...prev, [target.nav]: true }));
+    if (closeMobile) setMobileNavOpen(false);
+  }
+
+  function isMenuTargetActive(target: NavActionTarget): boolean {
+    if (activeNav !== target.nav) return false;
+    switch (target.nav) {
+      case 'dashboard':
+      case 'procurement':
+      case 'parent_portal':
+      case 'settings':
+        return target.sectionId ? scrollTarget?.nav === target.nav && scrollTarget?.id === target.sectionId : false;
+      case 'presence':
+        return presenceTab === target.tab;
+      case 'exams':
+        if (examTab !== target.tab) return false;
+        return target.resultsMode === undefined || examResultsMode === target.resultsMode;
+      case 'finance':
+        return financeTab === target.tab;
+      case 'hr_transport':
+        return hrTransportTab === target.tab;
+      case 'comms_queue':
+        return commsQueueTab === target.tab;
+      case 'access':
+        return accessTab === target.tab;
+      case 'reports':
+        return reportTab === target.tab;
+      case 'soc_grc':
+        return socGrcTab === target.tab;
+    }
   }
 
   function handleQuickNavigate(target: QuickTarget) {
+    setScrollTarget(null);
     setActiveNav(target.nav);
+    setExpandedModules((prev) => ({ ...prev, [target.nav]: true }));
     if (target.nav === 'presence' && target.presenceTab) {
       setPresenceTab(target.presenceTab);
     } else if (target.nav === 'finance' && target.financeTab) {
@@ -448,87 +659,167 @@ export default function App() {
 
   const activeNavMeta = ALL_NAV_ITEMS.find((n) => n.id === activeNav)!;
 
+  function renderMenuLeaf(leaf: ModuleMenuLeaf, closeMobile: boolean) {
+    const subActive = isMenuTargetActive(leaf.target);
+    return (
+      <li key={leaf.id}>
+        <button
+          type="button"
+          onClick={() => selectMenuTarget(leaf.target, closeMobile)}
+          aria-current={subActive ? 'page' : undefined}
+          className={`w-full px-3 py-1.5 text-xs font-medium rounded-md transition-colors text-left whitespace-nowrap truncate ${
+            subActive
+              ? 'bg-slate-800 text-white'
+              : 'text-slate-400 hover:bg-slate-800/60 hover:text-white'
+          }`}
+        >
+          {leaf.label}
+        </button>
+      </li>
+    );
+  }
+
+  function renderNavGroup(
+    groupId: NavGroupId,
+    title: string,
+    items: typeof CORE_NAV_ITEMS,
+    closeMobile: boolean
+  ) {
+    const groupExpanded = expandedGroups[groupId];
+    return (
+      <div className="space-y-1">
+        <button
+          type="button"
+          onClick={() => toggleGroup(groupId)}
+          aria-expanded={groupExpanded}
+          className="w-full flex items-center justify-between px-3 py-1.5 text-[11px] font-mono text-slate-400 hover:text-slate-200 rounded-md hover:bg-slate-800/40 transition-colors whitespace-nowrap"
+        >
+          <span className="truncate">{title}</span>
+          {groupExpanded ? (
+            <ChevronDown className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+          ) : (
+            <ChevronRight className="w-3.5 h-3.5 shrink-0 text-slate-500" />
+          )}
+        </button>
+
+        {groupExpanded && (
+          <div className="space-y-1">
+            {items.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeNav === item.id;
+              const isModuleExpanded = expandedModules[item.id];
+              const submenus = MODULE_SUBMENUS[item.id];
+              return (
+                <div key={item.id} className="space-y-1">
+                  <div
+                    className={`flex items-center gap-1 rounded-md transition-colors ${
+                      isActive
+                        ? 'bg-slate-800 text-white'
+                        : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScrollTarget(null);
+                        setActiveNav(item.id);
+                        setExpandedModules((prev) => ({ ...prev, [item.id]: true }));
+                        if (closeMobile) setMobileNavOpen(false);
+                      }}
+                      aria-current={isActive ? 'page' : undefined}
+                      className="flex-1 min-w-0 flex items-center gap-3 pl-3 pr-1 py-2 text-sm font-medium text-left whitespace-nowrap"
+                    >
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleModule(item.id)}
+                      aria-expanded={isModuleExpanded}
+                      aria-label={`${isModuleExpanded ? 'Collapse' : 'Expand'} ${item.label} menu`}
+                      className="p-1.5 mr-1 rounded text-slate-400 hover:text-white hover:bg-slate-700/60 transition-colors shrink-0"
+                    >
+                      {isModuleExpanded ? (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
+
+                  {isModuleExpanded && submenus.length > 0 && (
+                    <ul
+                      aria-label={`${item.label} submenu`}
+                      className="ml-5 pl-2.5 border-l border-slate-700/80 space-y-0.5"
+                    >
+                      {submenus.map((entry) =>
+                        isModuleMenuLeaf(entry) ? (
+                          renderMenuLeaf(entry, closeMobile)
+                        ) : (
+                          <li key={entry.id} className="pt-1">
+                            <button
+                              type="button"
+                              onClick={() => toggleSubgroup(entry.id)}
+                              aria-expanded={expandedSubgroups[entry.id] ?? true}
+                              className="w-full flex items-center justify-between px-3 py-1.5 text-xs font-semibold text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 rounded-md transition-colors text-left whitespace-nowrap"
+                            >
+                              <span className="truncate">{entry.label}</span>
+                              {(expandedSubgroups[entry.id] ?? true) ? (
+                                <ChevronDown className="w-3 h-3 shrink-0" />
+                              ) : (
+                                <ChevronRight className="w-3 h-3 shrink-0" />
+                              )}
+                            </button>
+                            {(expandedSubgroups[entry.id] ?? true) && (
+                              <ul
+                                aria-label={`${entry.label} submenu`}
+                                className="ml-3 pl-2.5 mt-0.5 border-l border-slate-700/80 space-y-0.5"
+                              >
+                                {entry.children.map((leaf) =>
+                                  renderMenuLeaf(leaf, closeMobile)
+                                )}
+                              </ul>
+                            )}
+                          </li>
+                        )
+                      )}
+                    </ul>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   function renderNavButtons(closeMobile = false) {
     return (
-      <div className="space-y-5">
-        <div className="space-y-1">
-          <div className="px-3 pb-1 text-[11px] font-mono text-slate-400">
-            School Operations
-          </div>
-          {CORE_NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeNav === item.id;
-            return (
-              <div key={item.id} className="space-y-1">
-                <button
-                  onClick={() => {
-                    setActiveNav(item.id);
-                    if (closeMobile) setMobileNavOpen(false);
-                  }}
-                  className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md transition-colors text-left whitespace-nowrap ${
-                    isActive
-                      ? 'bg-slate-800 text-white'
-                      : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
-                  }`}
-                >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{item.label}</span>
-                </button>
-                {item.id === 'exams' && (
-                  <ul
-                    aria-label="Examination submenu"
-                    className="ml-6 pl-3 border-l border-slate-700 space-y-0.5"
-                  >
-                    {EXAMINATION_NAV_ENTRIES.map((entry) =>
-                      isExaminationSubItem(entry) ? (
-                        renderExaminationSubItem(entry)
-                      ) : (
-                        <li key={entry.label}>
-                          <p className="px-3 pt-2 pb-1 text-xs font-semibold text-slate-500">
-                            {entry.label}
-                          </p>
-                          <ul
-                            aria-label={`${entry.label} submenu`}
-                            className="ml-3 pl-3 border-l border-slate-700 space-y-0.5"
-                          >
-                            {entry.children.map(renderExaminationSubItem)}
-                          </ul>
-                        </li>
-                      )
-                    )}
-                  </ul>
-                )}
-              </div>
-            );
-          })}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between px-3 pb-1 border-b border-slate-800/80">
+          <span className="text-[11px] font-mono text-slate-500">Navigation</span>
+          <button
+            type="button"
+            onClick={toggleAllMenus}
+            className="inline-flex items-center gap-1 py-1 px-2 text-[11px] font-medium text-slate-400 hover:text-white hover:bg-slate-800 rounded transition-colors whitespace-nowrap shrink-0"
+          >
+            {hasAnyExpanded ? (
+              <>
+                <ChevronsDownUp className="w-3 h-3 shrink-0" />
+                <span>Collapse all</span>
+              </>
+            ) : (
+              <>
+                <ChevronsUpDown className="w-3 h-3 shrink-0" />
+                <span>Expand all</span>
+              </>
+            )}
+          </button>
         </div>
 
-        <div className="space-y-1">
-          <div className="px-3 pb-1 text-[11px] font-mono text-slate-400">
-            Administration &amp; Reports
-          </div>
-          {ADMIN_NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeNav === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => {
-                  setActiveNav(item.id);
-                  if (closeMobile) setMobileNavOpen(false);
-                }}
-                className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md transition-colors text-left whitespace-nowrap ${
-                  isActive
-                    ? 'bg-slate-800 text-white'
-                    : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        {renderNavGroup('operations', 'School Operations', CORE_NAV_ITEMS, closeMobile)}
+        {renderNavGroup('admin', 'Administration & Reports', ADMIN_NAV_ITEMS, closeMobile)}
       </div>
     );
   }
@@ -685,6 +976,7 @@ export default function App() {
               <DashboardView
                 session={session}
                 coDriverOpen={coDriverOpen}
+                scrollSection={scrollTarget?.nav === 'dashboard' ? scrollTarget : null}
                 onToggleCoDriver={() => setCoDriverOpen((v) => !v)}
                 onNavigate={handleQuickNavigate}
               />
@@ -698,11 +990,11 @@ export default function App() {
             )}
             {activeNav === 'exams' && (
               <ExaminationView
-              session={session}
-              initialTab={examTab}
-              initialResultsMode={examResultsMode}
-              onNotify={notify}
-            />
+                session={session}
+                initialTab={examTab}
+                initialResultsMode={examResultsMode}
+                onNotify={notify}
+              />
             )}
             {activeNav === 'finance' && (
               <FinanceDsfcView
@@ -712,7 +1004,11 @@ export default function App() {
               />
             )}
             {activeNav === 'procurement' && (
-              <ProcurementStoresView session={session} onNotify={notify} />
+              <ProcurementStoresView
+                session={session}
+                scrollSection={scrollTarget?.nav === 'procurement' ? scrollTarget : null}
+                onNotify={notify}
+              />
             )}
             {activeNav === 'hr_transport' && (
               <HrTransportView
@@ -729,13 +1025,25 @@ export default function App() {
               />
             )}
             {activeNav === 'parent_portal' && (
-              <ParentPortalView session={session} onNotify={notify} />
+              <ParentPortalView
+                session={session}
+                scrollSection={scrollTarget?.nav === 'parent_portal' ? scrollTarget : null}
+                onNotify={notify}
+              />
             )}
             {activeNav === 'access' && (
-              <AccessVerificationView session={session} onNotify={notify} />
+              <AccessVerificationView
+                session={session}
+                initialTab={accessTab}
+                onNotify={notify}
+              />
             )}
             {activeNav === 'settings' && (
-              <SystemSettingsView session={session} onNotify={notify} />
+              <SystemSettingsView
+                session={session}
+                scrollSection={scrollTarget?.nav === 'settings' ? scrollTarget : null}
+                onNotify={notify}
+              />
             )}
             {activeNav === 'reports' && (
               <ReportsHubView

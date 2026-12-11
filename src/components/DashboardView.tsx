@@ -47,6 +47,7 @@ export type QuickTarget =
 interface DashboardViewProps {
   session: AuthSession;
   coDriverOpen: boolean;
+  scrollSection?: { id: string; seq: number } | null;
   onToggleCoDriver: () => void;
   onNavigate: (target: QuickTarget) => void;
 }
@@ -54,6 +55,7 @@ interface DashboardViewProps {
 export function DashboardView({
   session,
   coDriverOpen,
+  scrollSection,
   onToggleCoDriver,
   onNavigate,
 }: DashboardViewProps) {
@@ -80,6 +82,13 @@ export function DashboardView({
     }
     void load();
   }, [session.user.id, session.tenant.id]);
+
+  useEffect(() => {
+    if (!scrollSection || loading) return;
+    document
+      .getElementById(scrollSection.id)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [scrollSection, loading]);
 
   const activeTerm = summary?.activeSchool?.activeTerm;
   const totalGender =
@@ -133,7 +142,7 @@ export function DashboardView({
       </section>
 
       {/* Start Here — 7 Workflow Quick Actions */}
-      <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+      <section id="dash-start-here" className="bg-white border border-slate-200 rounded-lg p-5 space-y-4 scroll-mt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-semibold text-slate-900">Start Here</h2>
@@ -277,7 +286,7 @@ export function DashboardView({
           </div>
 
           {/* Analytics Row: Gender Distribution, Class Enrollment, Finance Overview */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div id="dash-analytics" className="grid grid-cols-1 lg:grid-cols-3 gap-6 scroll-mt-4">
             {/* Gender Distribution */}
             <section className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col justify-between">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -472,7 +481,7 @@ export function DashboardView({
           </div>
 
           {/* Recent Fee Payments Table */}
-          <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <section id="dash-payments" className="bg-white border border-slate-200 rounded-lg overflow-hidden scroll-mt-4">
             <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
               <h3 className="text-sm font-semibold text-slate-900">
                 Recent Fee Payments
@@ -540,7 +549,7 @@ export function DashboardView({
           </section>
 
           {/* System Modules Directory (8 Cards) */}
-          <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+          <section id="dash-modules" className="bg-white border border-slate-200 rounded-lg p-5 space-y-4 scroll-mt-4">
             <div>
               <h3 className="text-sm font-semibold text-slate-900">
                 System Modules
@@ -651,7 +660,7 @@ export function DashboardView({
           </section>
 
           {/* Pending Governance & Maker-Checker Approvals */}
-          <section className="bg-white border border-slate-200 rounded-lg p-5">
+          <section id="dash-approvals" className="bg-white border border-slate-200 rounded-lg p-5 scroll-mt-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 mb-4">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-slate-700" />

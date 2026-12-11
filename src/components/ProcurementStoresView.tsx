@@ -21,6 +21,7 @@ import type {
 
 interface ProcurementStoresViewProps {
   session: AuthSession;
+  scrollSection?: { id: string; seq: number } | null;
   onNotify: (msg: string, tone?: 'info' | 'error') => void;
 }
 
@@ -32,6 +33,7 @@ interface ProcurementOverviewPayload {
 
 export function ProcurementStoresView({
   session,
+  scrollSection,
   onNotify,
 }: ProcurementStoresViewProps) {
   const [data, setData] = useState<ProcurementOverviewPayload | null>(null);
@@ -72,6 +74,13 @@ export function ProcurementStoresView({
   useEffect(() => {
     void loadProcurement();
   }, [session.user.id, session.tenant.id]);
+
+  useEffect(() => {
+    if (!scrollSection || loading) return;
+    document
+      .getElementById(scrollSection.id)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [scrollSection, loading]);
 
   async function handleCreateRequisition(e: React.FormEvent) {
     e.preventDefault();
@@ -211,7 +220,7 @@ export function ProcurementStoresView({
       </div>
 
       {/* Purchase Requisitions + New PO Form */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+      <div id="proc-requisitions" className="grid grid-cols-1 xl:grid-cols-3 gap-6 scroll-mt-4">
         <section className="xl:col-span-2 bg-white border border-slate-200 rounded-lg overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
             <div>
@@ -345,7 +354,7 @@ export function ProcurementStoresView({
       </div>
 
       {/* Stores & Inventory Stock Ledger */}
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      <section id="proc-inventory" className="bg-white border border-slate-200 rounded-lg overflow-hidden scroll-mt-4">
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
@@ -428,7 +437,7 @@ export function ProcurementStoresView({
       </section>
 
       {/* Fixed Assets Register */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+      <div id="proc-assets" className="grid grid-cols-1 xl:grid-cols-3 gap-6 scroll-mt-4">
         <section className="xl:col-span-2 bg-white border border-slate-200 rounded-lg overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
             <div>

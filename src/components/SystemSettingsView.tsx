@@ -5,10 +5,11 @@ import type { AuthSession, TenantSettings } from '../types';
 
 interface SystemSettingsViewProps {
   session: AuthSession;
+  scrollSection?: { id: string; seq: number } | null;
   onNotify: (msg: string, tone?: 'info' | 'error') => void;
 }
 
-export function SystemSettingsView({ session, onNotify }: SystemSettingsViewProps) {
+export function SystemSettingsView({ session, scrollSection, onNotify }: SystemSettingsViewProps) {
   const [settings, setSettings] = useState<TenantSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -51,6 +52,13 @@ export function SystemSettingsView({ session, onNotify }: SystemSettingsViewProp
   useEffect(() => {
     void loadSettings();
   }, [session.user.id, session.tenant.id]);
+
+  useEffect(() => {
+    if (!scrollSection || loading) return;
+    document
+      .getElementById(scrollSection.id)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [scrollSection, loading]);
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -115,7 +123,7 @@ export function SystemSettingsView({ session, onNotify }: SystemSettingsViewProp
         onSubmit={handleSave}
         className="grid grid-cols-1 lg:grid-cols-2 gap-6"
       >
-        <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+        <section id="settings-term" className="bg-white border border-slate-200 rounded-lg p-5 space-y-4 scroll-mt-4">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <div>
               <h2 className="text-sm font-semibold text-slate-900">
@@ -176,7 +184,7 @@ export function SystemSettingsView({ session, onNotify }: SystemSettingsViewProp
           </div>
         </section>
 
-        <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+        <section id="settings-governance" className="bg-white border border-slate-200 rounded-lg p-5 space-y-4 scroll-mt-4">
           <div className="border-b border-slate-100 pb-3">
             <h2 className="text-sm font-semibold text-slate-900">
               Financial Close (DSFC), Grading &amp; AI Policy

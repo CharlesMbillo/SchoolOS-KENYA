@@ -18,10 +18,11 @@ import type { AuthSession, ParentPortalPayload } from '../types';
 
 interface ParentPortalViewProps {
   session: AuthSession;
+  scrollSection?: { id: string; seq: number } | null;
   onNotify: (msg: string, tone?: 'info' | 'error') => void;
 }
 
-export function ParentPortalView({ session, onNotify }: ParentPortalViewProps) {
+export function ParentPortalView({ session, scrollSection, onNotify }: ParentPortalViewProps) {
   const [data, setData] = useState<ParentPortalPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -52,6 +53,13 @@ export function ParentPortalView({ session, onNotify }: ParentPortalViewProps) {
   useEffect(() => {
     void loadPortal();
   }, [session.user.id, session.tenant.id]);
+
+  useEffect(() => {
+    if (!scrollSection || loading) return;
+    document
+      .getElementById(scrollSection.id)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [scrollSection, loading]);
 
   async function handleBookServiceTicket(e: React.FormEvent) {
     e.preventDefault();
@@ -149,7 +157,7 @@ export function ParentPortalView({ session, onNotify }: ParentPortalViewProps) {
       </section>
 
       {/* Dependant Cards & Summary */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div id="parent-summary" className="grid grid-cols-1 lg:grid-cols-3 gap-6 scroll-mt-4">
         {data.learners.map((lrn) => (
           <section
             key={lrn.id}
@@ -193,7 +201,7 @@ export function ParentPortalView({ session, onNotify }: ParentPortalViewProps) {
       </div>
 
       {/* Invoices & Receipts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div id="parent-finance" className="grid grid-cols-1 lg:grid-cols-2 gap-6 scroll-mt-4">
         <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
             <div>
@@ -279,7 +287,7 @@ export function ParentPortalView({ session, onNotify }: ParentPortalViewProps) {
       </div>
 
       {/* Academics & Attendance */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div id="parent-academics" className="grid grid-cols-1 lg:grid-cols-2 gap-6 scroll-mt-4">
         <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
             <h3 className="text-sm font-semibold text-slate-900">
@@ -349,7 +357,7 @@ export function ParentPortalView({ session, onNotify }: ParentPortalViewProps) {
       </div>
 
       {/* Pre-book SmartSchool Service Desk Queue Ticket */}
-      <section className="bg-white border border-slate-200 rounded-lg p-5 grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <section id="parent-appointments" className="bg-white border border-slate-200 rounded-lg p-5 grid grid-cols-1 lg:grid-cols-2 gap-6 scroll-mt-4">
         <form onSubmit={handleBookServiceTicket} className="space-y-3">
           <div className="flex items-center gap-2">
             <Ticket className="w-4 h-4 text-slate-700" />
