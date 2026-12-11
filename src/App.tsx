@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import {
   BedDouble,
   Bot,
@@ -26,25 +26,85 @@ import {
   X,
 } from 'lucide-react';
 import { ApiClientError, apiFetch, resolveApiUrl, setMemoryAuthToken } from './api/client';
-import { AccessVerificationView, type AccessTab } from './components/AccessVerificationView';
-import { CampusLifeView, type CampusLifeTab } from './components/CampusLifeView';
-import { CommsQueueView, type CommsQueueTab } from './components/CommsQueueView';
+import type { AccessTab } from './components/AccessVerificationView';
+import type { CampusLifeTab } from './components/CampusLifeView';
+import type { CommsQueueTab } from './components/CommsQueueView';
 import { DashboardView, type QuickTarget } from './components/DashboardView';
-import { ExaminationView, type ExamSubTab, type ResultsViewMode } from './components/ExaminationView';
-import { FinanceDsfcView, type FinanceTab } from './components/FinanceDsfcView';
-import { HrTransportView, type HrTransportTab } from './components/HrTransportView';
-import { ParentPortalView } from './components/ParentPortalView';
-import {
-  PresenceAcademicsView,
-  type PresenceSubTab,
-} from './components/PresenceAcademicsView';
-import { ProcurementStoresView } from './components/ProcurementStoresView';
-import { ReportsHubView, type ReportTab } from './components/ReportsHubView';
-import { SocGrcView, type SocGrcTab } from './components/SocGrcView';
-import { SystemSettingsView } from './components/SystemSettingsView';
-import { TimetableLmsView, type TimetableLmsTab } from './components/TimetableLmsView';
+import type { ExamSubTab, ResultsViewMode } from './components/ExaminationView';
+import type { FinanceTab } from './components/FinanceDsfcView';
+import type { HrTransportTab } from './components/HrTransportView';
+import type { PresenceSubTab } from './components/PresenceAcademicsView';
+import type { ReportTab } from './components/ReportsHubView';
+import type { SocGrcTab } from './components/SocGrcView';
+import type { TimetableLmsTab } from './components/TimetableLmsView';
 import { VirtualAssistantDrawer } from './components/VirtualAssistantDrawer';
 import type { AuthSession, PersonaOption, Tenant } from './types';
+
+const AccessVerificationView = lazy(() =>
+  import('./components/AccessVerificationView').then((m) => ({
+    default: m.AccessVerificationView,
+  }))
+);
+const CampusLifeView = lazy(() =>
+  import('./components/CampusLifeView').then((m) => ({
+    default: m.CampusLifeView,
+  }))
+);
+const CommsQueueView = lazy(() =>
+  import('./components/CommsQueueView').then((m) => ({
+    default: m.CommsQueueView,
+  }))
+);
+const ExaminationView = lazy(() =>
+  import('./components/ExaminationView').then((m) => ({
+    default: m.ExaminationView,
+  }))
+);
+const FinanceDsfcView = lazy(() =>
+  import('./components/FinanceDsfcView').then((m) => ({
+    default: m.FinanceDsfcView,
+  }))
+);
+const HrTransportView = lazy(() =>
+  import('./components/HrTransportView').then((m) => ({
+    default: m.HrTransportView,
+  }))
+);
+const ParentPortalView = lazy(() =>
+  import('./components/ParentPortalView').then((m) => ({
+    default: m.ParentPortalView,
+  }))
+);
+const PresenceAcademicsView = lazy(() =>
+  import('./components/PresenceAcademicsView').then((m) => ({
+    default: m.PresenceAcademicsView,
+  }))
+);
+const ProcurementStoresView = lazy(() =>
+  import('./components/ProcurementStoresView').then((m) => ({
+    default: m.ProcurementStoresView,
+  }))
+);
+const ReportsHubView = lazy(() =>
+  import('./components/ReportsHubView').then((m) => ({
+    default: m.ReportsHubView,
+  }))
+);
+const SocGrcView = lazy(() =>
+  import('./components/SocGrcView').then((m) => ({
+    default: m.SocGrcView,
+  }))
+);
+const SystemSettingsView = lazy(() =>
+  import('./components/SystemSettingsView').then((m) => ({
+    default: m.SystemSettingsView,
+  }))
+);
+const TimetableLmsView = lazy(() =>
+  import('./components/TimetableLmsView').then((m) => ({
+    default: m.TimetableLmsView,
+  }))
+);
 
 type NavModule =
   | 'dashboard'
@@ -1013,107 +1073,115 @@ export default function App() {
 
         <div className="flex-1 overflow-y-auto">
           <main className="p-4 lg:p-8 max-w-[1380px] w-full mx-auto">
-            {activeNav === 'dashboard' && (
-              <DashboardView
-                session={session}
-                assistantOpen={assistantOpen}
-                scrollSection={scrollTarget?.nav === 'dashboard' ? scrollTarget : null}
-                onToggleAssistant={() => setAssistantOpen((v) => !v)}
-                onNavigate={handleQuickNavigate}
-              />
-            )}
-            {activeNav === 'presence' && (
-              <PresenceAcademicsView
-                session={session}
-                initialTab={presenceTab}
-                onNotify={notify}
-              />
-            )}
-            {activeNav === 'timetable_lms' && (
-              <TimetableLmsView
-                session={session}
-                initialTab={timetableTab}
-                onNotify={notify}
-              />
-            )}
-            {activeNav === 'exams' && (
-              <ExaminationView
-                session={session}
-                initialTab={examTab}
-                initialResultsMode={examResultsMode}
-                onNotify={notify}
-              />
-            )}
-            {activeNav === 'campus_life' && (
-              <CampusLifeView
-                session={session}
-                initialTab={campusLifeTab}
-                onNotify={notify}
-              />
-            )}
-            {activeNav === 'finance' && (
-              <FinanceDsfcView
-                session={session}
-                initialTab={financeTab}
-                onNotify={notify}
-              />
-            )}
-            {activeNav === 'procurement' && (
-              <ProcurementStoresView
-                session={session}
-                scrollSection={scrollTarget?.nav === 'procurement' ? scrollTarget : null}
-                onNotify={notify}
-              />
-            )}
-            {activeNav === 'hr_transport' && (
-              <HrTransportView
-                session={session}
-                initialTab={hrTransportTab}
-                onNotify={notify}
-              />
-            )}
-            {activeNav === 'comms_queue' && (
-              <CommsQueueView
-                session={session}
-                initialTab={commsQueueTab}
-                onNotify={notify}
-              />
-            )}
-            {activeNav === 'parent_portal' && (
-              <ParentPortalView
-                session={session}
-                scrollSection={scrollTarget?.nav === 'parent_portal' ? scrollTarget : null}
-                onNotify={notify}
-              />
-            )}
-            {activeNav === 'access' && (
-              <AccessVerificationView
-                session={session}
-                initialTab={accessTab}
-                onNotify={notify}
-              />
-            )}
-            {activeNav === 'settings' && (
-              <SystemSettingsView
-                session={session}
-                scrollSection={scrollTarget?.nav === 'settings' ? scrollTarget : null}
-                onNotify={notify}
-              />
-            )}
-            {activeNav === 'reports' && (
-              <ReportsHubView
-                session={session}
-                initialTab={reportTab}
-                onNotify={notify}
-              />
-            )}
-            {activeNav === 'soc_grc' && (
-              <SocGrcView
-                session={session}
-                initialTab={socGrcTab}
-                onNotify={notify}
-              />
-            )}
+            <Suspense
+              fallback={
+                <div className="bg-white border border-slate-200 rounded-lg p-6 text-sm text-slate-500">
+                  Loading module...
+                </div>
+              }
+            >
+              {activeNav === 'dashboard' && (
+                <DashboardView
+                  session={session}
+                  assistantOpen={assistantOpen}
+                  scrollSection={scrollTarget?.nav === 'dashboard' ? scrollTarget : null}
+                  onToggleAssistant={() => setAssistantOpen((v) => !v)}
+                  onNavigate={handleQuickNavigate}
+                />
+              )}
+              {activeNav === 'presence' && (
+                <PresenceAcademicsView
+                  session={session}
+                  initialTab={presenceTab}
+                  onNotify={notify}
+                />
+              )}
+              {activeNav === 'timetable_lms' && (
+                <TimetableLmsView
+                  session={session}
+                  initialTab={timetableTab}
+                  onNotify={notify}
+                />
+              )}
+              {activeNav === 'exams' && (
+                <ExaminationView
+                  session={session}
+                  initialTab={examTab}
+                  initialResultsMode={examResultsMode}
+                  onNotify={notify}
+                />
+              )}
+              {activeNav === 'campus_life' && (
+                <CampusLifeView
+                  session={session}
+                  initialTab={campusLifeTab}
+                  onNotify={notify}
+                />
+              )}
+              {activeNav === 'finance' && (
+                <FinanceDsfcView
+                  session={session}
+                  initialTab={financeTab}
+                  onNotify={notify}
+                />
+              )}
+              {activeNav === 'procurement' && (
+                <ProcurementStoresView
+                  session={session}
+                  scrollSection={scrollTarget?.nav === 'procurement' ? scrollTarget : null}
+                  onNotify={notify}
+                />
+              )}
+              {activeNav === 'hr_transport' && (
+                <HrTransportView
+                  session={session}
+                  initialTab={hrTransportTab}
+                  onNotify={notify}
+                />
+              )}
+              {activeNav === 'comms_queue' && (
+                <CommsQueueView
+                  session={session}
+                  initialTab={commsQueueTab}
+                  onNotify={notify}
+                />
+              )}
+              {activeNav === 'parent_portal' && (
+                <ParentPortalView
+                  session={session}
+                  scrollSection={scrollTarget?.nav === 'parent_portal' ? scrollTarget : null}
+                  onNotify={notify}
+                />
+              )}
+              {activeNav === 'access' && (
+                <AccessVerificationView
+                  session={session}
+                  initialTab={accessTab}
+                  onNotify={notify}
+                />
+              )}
+              {activeNav === 'settings' && (
+                <SystemSettingsView
+                  session={session}
+                  scrollSection={scrollTarget?.nav === 'settings' ? scrollTarget : null}
+                  onNotify={notify}
+                />
+              )}
+              {activeNav === 'reports' && (
+                <ReportsHubView
+                  session={session}
+                  initialTab={reportTab}
+                  onNotify={notify}
+                />
+              )}
+              {activeNav === 'soc_grc' && (
+                <SocGrcView
+                  session={session}
+                  initialTab={socGrcTab}
+                  onNotify={notify}
+                />
+              )}
+            </Suspense>
           </main>
         </div>
 
