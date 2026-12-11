@@ -505,13 +505,13 @@ export function GrcAuditAiView({
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <div className="text-xs font-mono text-slate-500">
-                  SCHOOL-ARCH-PRD-001 (v1.1 Updated Baseline) · SCHOOL-TOR-001 · D-1–D-8
+                  SCHOOL-ARCH-PRD-001 (v1.2 Updated Baseline) · SCHOOL-TOR-001 · D-1–D-8
                 </div>
                 <h3 className="text-base font-semibold text-slate-900 mt-0.5">
-                  PRD v1.1, Terms of Reference &amp; P0 Security Alignment
+                  PRD v1.2, Terms of Reference &amp; P0 Security Alignment
                 </h3>
                 <p className="text-xs text-slate-600 mt-1 max-w-3xl leading-relaxed">
-                  Supersedes v1.0 operational scope with the Product Owner-approved decision register (D-1–D-8), fail-closed P0 authentication boundary, PostgreSQL FORCE RLS migrations (0001–0004), full Acadex ERP parity modules (5-class COA, Trial Balance, Financial Statements, Broad Sheet, Procurement/Stores), and the Data Privacy Audit widget.
+                  Supersedes v1.0/v1.1 operational scope with the Product Owner-approved decision register (D-1–D-8), fail-closed OIDC/P0 authentication boundary, PostgreSQL FORCE RLS migrations (0001–0005), full Kenyan ERP parity modules (Timetable, Homework/LMS, Calendar &amp; Notices, Library, Hostel/Exeat, Pastoral Discipline, Clubs, Kenya Statutory Payroll, Bulk CSV &amp; Exit Clearance, D3 Attendance Heatmap), School Virtual Assistant, and the Data Privacy Audit widget.
                 </p>
               </div>
               <span className="text-xs font-mono font-semibold text-emerald-700 whitespace-nowrap">
@@ -523,19 +523,19 @@ export function GrcAuditAiView({
               <div className="space-y-1">
                 <div className="font-mono font-semibold text-slate-800">README.md &amp; Architecture</div>
                 <div className="text-slate-600">
-                  Documents React/Express prototype vs M0 PostgreSQL RLS boundary, local demo auth setup (`ENABLE_DEMO_AUTH=true`), and CI verification gates.
+                  Documents React/Express workspace vs OIDC &amp; PostgreSQL RLS boundary (0001–0005), local demo auth (`ENABLE_DEMO_AUTH=true`), all 12 ERP modules, and CI gates.
                 </div>
               </div>
               <div className="space-y-1">
-                <div className="font-mono font-semibold text-slate-800">docs/ToR.md (SCHOOL-TOR-001)</div>
+                <div className="font-mono font-semibold text-slate-800">docs/ToR.md (SCHOOL-TOR-001 v1.2)</div>
                 <div className="text-slate-600">
-                  Establishes institutional mandate, L0–L5 phased deliverables, RBAC segregation of duties, and ODPC/Children Act safeguarding obligations.
+                  Establishes institutional mandate, competitive Kenyan ERP gap benchmark, L0–L5 deliverables, RBAC segregation of duties, and ODPC/Children Act safeguards.
                 </div>
               </div>
               <div className="space-y-1">
-                <div className="font-mono font-semibold text-slate-800">docs/PRD.md (PRD v1.1)</div>
+                <div className="font-mono font-semibold text-slate-800">docs/PRD.md (PRD v1.2)</div>
                 <div className="text-slate-600">
-                  Captures FR-01–FR-07 across all ERP modules, automated Data Privacy Audit requirements, and open external validation gates.
+                  Captures FR-01–FR-09 across academic operations, campus life, statutory payroll, Virtual Assistant, Data Privacy Audit, and open validation gates.
                 </div>
               </div>
             </div>

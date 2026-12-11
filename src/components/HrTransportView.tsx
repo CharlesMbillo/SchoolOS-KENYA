@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react';
-import { Bus, ShieldCheck, Users } from 'lucide-react';
-import { ApiClientError, apiFetch, formatUtcTime } from '../api/client';
+import { Banknote, Bus, ShieldCheck, Users } from 'lucide-react';
+import { ApiClientError, apiFetch, formatKes, formatUtcTime } from '../api/client';
 import type {
   AuthSession,
   LeaveRequest,
+  PayrollRun,
   StaffRecord,
   TransportRoute,
   TripEvent,
 } from '../types';
 
-export type HrTransportTab = 'hr' | 'transport';
+export type HrTransportTab = 'hr' | 'payroll' | 'transport';
 
 interface HrTransportViewProps {
   session: AuthSession;
@@ -27,6 +28,11 @@ interface TransportOverviewPayload {
   tripEvents: TripEvent[];
 }
 
+interface PayrollOverviewPayload {
+  runs: PayrollRun[];
+  staff: StaffRecord[];
+}
+
 export function HrTransportView({
   session,
   initialTab = 'hr',
@@ -35,9 +41,12 @@ export function HrTransportView({
   const [tab, setTab] = useState<HrTransportTab>(initialTab);
   const [hrData, setHrData] = useState<HrOverviewPayload | null>(null);
   const [hrError, setHrError] = useState<string | null>(null);
+  const [payrollData, setPayrollData] = useState<PayrollOverviewPayload | null>(null);
+  const [payrollError, setPayrollError] = useState<string | null>(null);
   const [transportData, setTransportData] = useState<TransportOverviewPayload | null>(null);
   const [transportError, setTransportError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [payrollMonthLabel, setPayrollMonthLabel] = useState('December 2026');
 
   // Leave request form
   const [leaveType, setLeaveType] = useState<LeaveRequest['leaveType']>('ANNUAL');
@@ -59,14 +68,23 @@ export function HrTransportView({
   async function loadAll() {
     setLoading(true);
     setHrError(null);
+    setPayrollError(null);
     setTransportError(null);
     try {
-      const [hrRes, trnRes] = await Promise.all([
+      const [hrRes, payRes, trnRes] = await Promise.all([
         apiFetch<HrOverviewPayload>('/api/v1/hr/overview').catch((err) => {
           setHrError(
             err instanceof ApiClientError
               ? `${err.apiError.code}: ${err.apiError.message}`
               : 'HR module restricted.'
+          );
+          return null;
+        }),
+        apiFetch<PayrollOverviewPayload>('/api/v1/hr/payroll').catch((err) => {
+          setPayrollError(
+            err instanceof ApiClientError
+              ? `${err.apiError.code}: ${err.apiError.message}`
+              : 'Payroll module restricted.'
           );
           return null;
         }),
@@ -80,6 +98,7 @@ export function HrTransportView({
         }),
       ]);
       setHrData(hrRes);
+      setPayrollData(payRes);
       setTransportData(trnRes);
       if (trnRes && trnRes.routes.length > 0 && !routeId) {
         setRouteId(trnRes.routes[0].id);
@@ -161,6 +180,40 @@ export function HrTransportView({
     }
   }
 
+  async function handlePreparePayroll(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      const run = await apiFetch<PayrollRun>('/api/v1/hr/payroll/runs', {
+        method: 'POST',
+        body: JSON.stringify({ monthLabel: payrollMonthLabel }),
+      });
+      onNotify(
+        `Prepared ${run.monthLabel} payroll draft (${run.staffCount} payslips · Net ${formatKes(run.totalNetKes)}). Independent approval required.`
+      );
+      await loadAll();
+    } catch (err) {
+      onNotify(
+        err instanceof ApiClientError ? `${err.apiError.code}: ${err.apiError.message}` : 'Payroll draft failed.',
+        'error'
+      );
+    }
+  }
+
+  async function handleApprovePayroll(runId: string) {
+    try {
+      const updated = await apiFetch<PayrollRun>(`/api/v1/hr/payroll/runs/${runId}/approve`, {
+        method: 'POST',
+      });
+      onNotify(`Approved payroll run ${updated.monthLabel} (${formatKes(updated.totalNetKes)}).`);
+      await loadAll();
+    } catch (err) {
+      onNotify(
+        err instanceof ApiClientError ? `${err.apiError.code}: ${err.apiError.message}` : 'Approval blocked.',
+        'error'
+      );
+    }
+  }
+
   if (loading) {
     return <div className="h-64 bg-white border border-slate-200 rounded-lg animate-pulse" />;
   }
@@ -169,10 +222,11 @@ export function HrTransportView({
     <div className="space-y-6">
       {/* Sub-navigation */}
       <div className="flex flex-wrap items-center justify-between gap-4 bg-white border border-slate-200 rounded-lg px-4 py-3">
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
           {(
             [
               { id: 'hr', label: 'Staff HR & Leave Approvals' },
+              { id: 'payroll', label: 'Kenya Statutory Payroll' },
               { id: 'transport', label: 'Transport Routes & Trip Events' },
             ] as const
           ).map((item) => (
@@ -192,7 +246,9 @@ export function HrTransportView({
         <div className="text-xs text-slate-500">
           {tab === 'hr'
             ? 'HR-002 Guardrail: Self-approval of leave requests is blocked'
-            : 'TRN-005 Guardrail: Supervised boarding/dropoff checkpoints · Zero continuous child GPS'}
+            : tab === 'payroll'
+              ? 'PAYE, NSSF, SHIF (2.75%) & Affordable Housing Levy (1.5%) · Dual-control sign-off'
+              : 'TRN-005 Guardrail: Supervised boarding/dropoff checkpoints · Zero continuous child GPS'}
         </div>
       </div>
 
@@ -407,7 +463,135 @@ export function HrTransportView({
         </div>
       )}
 
-      {/* TAB 2: TRANSPORT */}
+      {/* TAB 2: KENYA STATUTORY PAYROLL */}
+      {tab === 'payroll' && (
+        <div className="space-y-6">
+          {payrollError || !payrollData ? (
+            <div className="bg-white border border-red-200 rounded-lg p-6 text-sm text-red-700">
+              {payrollError || 'Statutory payroll is restricted to Bursar, Finance Approver, Principal, School Admin, and DPO Reviewer.'}
+            </div>
+          ) : (
+            <>
+              <section className="bg-white border border-slate-200 rounded-lg p-5 flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <Banknote className="w-5 h-5 text-slate-700 shrink-0" />
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900">
+                      Prepare Kenya Monthly Statutory Payroll Run
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Computes KRA PAYE bands (after KES 2,400 relief), NSSF Tier, SHIF (2.75%), and Affordable Housing Levy (1.5%). Preparer cannot approve own payroll run.
+                    </p>
+                  </div>
+                </div>
+                <form onSubmit={handlePreparePayroll} className="flex items-center gap-2 shrink-0">
+                  <input
+                    type="text"
+                    required
+                    value={payrollMonthLabel}
+                    onChange={(e) => setPayrollMonthLabel(e.target.value)}
+                    placeholder="e.g. December 2026"
+                    className="px-3 py-2 text-xs border border-slate-300 rounded-md"
+                  />
+                  <button
+                    type="submit"
+                    className="px-4 py-2 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800 whitespace-nowrap"
+                  >
+                    Generate Draft Payroll
+                  </button>
+                </form>
+              </section>
+
+              {payrollData.runs.map((run) => (
+                <section key={run.id} className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+                  <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h4 className="text-sm font-semibold text-slate-900">{run.monthLabel}</h4>
+                        <span
+                          className={`text-xs font-mono font-semibold ${
+                            run.status === 'APPROVED_PAID' ? 'text-emerald-700' : 'text-amber-700'
+                          }`}
+                        >
+                          {run.status}
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
+                        Prepared by {run.preparedByName} · Gross {formatKes(run.totalGrossKes)} · Deductions {formatKes(run.totalDeductionsKes)} · Net {formatKes(run.totalNetKes)}
+                      </div>
+                      {run.approvedByName && (
+                        <div className="text-xs text-emerald-700 font-mono mt-0.5">
+                          Approved for disbursement by {run.approvedByName} ({formatUtcTime(run.approvedAt)})
+                        </div>
+                      )}
+                    </div>
+                    {run.status === 'DRAFT' && (
+                      <button
+                        onClick={() => handleApprovePayroll(run.id)}
+                        className="px-3.5 py-2 text-xs font-medium bg-emerald-700 text-white rounded-md hover:bg-emerald-800 whitespace-nowrap shrink-0"
+                      >
+                        Approve &amp; Disburse Payroll
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                          <th className="py-2.5 px-4">Staff Member</th>
+                          <th className="py-2.5 px-4 text-right">Basic + Allow</th>
+                          <th className="py-2.5 px-4 text-right">Gross Pay</th>
+                          <th className="py-2.5 px-4 text-right">NSSF</th>
+                          <th className="py-2.5 px-4 text-right">SHIF (2.75%)</th>
+                          <th className="py-2.5 px-4 text-right">AHL (1.5%)</th>
+                          <th className="py-2.5 px-4 text-right">PAYE</th>
+                          <th className="py-2.5 px-4 text-right">Net Pay</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-xs">
+                        {run.payslips.map((ps) => (
+                          <tr key={ps.staffId} className="hover:bg-slate-50/60">
+                            <td className="py-2.5 px-4">
+                              <div className="font-medium text-slate-900">{ps.fullName}</div>
+                              <div className="font-mono text-slate-500">
+                                {ps.staffNo} · {ps.designation}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-600">
+                              {formatKes(ps.basicSalaryKes)} + {formatKes(ps.allowancesKes)}
+                            </td>
+                            <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-900">
+                              {formatKes(ps.grossPayKes)}
+                            </td>
+                            <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-600">
+                              {formatKes(ps.nssfKes)}
+                            </td>
+                            <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-600">
+                              {formatKes(ps.shifKes)}
+                            </td>
+                            <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-600">
+                              {formatKes(ps.housingLevyKes)}
+                            </td>
+                            <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-700">
+                              {formatKes(ps.payeKes)}
+                            </td>
+                            <td className="py-2.5 px-4 text-right font-mono font-semibold tabular-nums text-emerald-700">
+                              {formatKes(ps.netPayKes)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              ))}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: TRANSPORT */}
       {tab === 'transport' && (
         <div className="space-y-6">
           <div className="bg-white border border-slate-200 rounded-lg px-5 py-3.5 flex items-center gap-3">

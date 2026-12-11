@@ -511,6 +511,19 @@ export function createApiApp(): express.Express {
     }
   });
 
+  app.get(
+    '/api/v1/learners/admissions-clearance',
+    requireAuth as express.RequestHandler,
+    (req, res) => {
+      const authedReq = req as AuthedRequest;
+      try {
+        res.json(store.getAdmissionsAndClearance(authedReq.authUser!, authedReq.correlationId));
+      } catch (err) {
+        sendDomainError(res, err, authedReq.correlationId);
+      }
+    }
+  );
+
   app.get('/api/v1/learners/:id', requireAuth as express.RequestHandler, (req, res) => {
     const authedReq = req as AuthedRequest;
     try {
@@ -1850,8 +1863,8 @@ export function createApiApp(): express.Express {
     }
   });
 
-  // School Co-Driver (Direct Tenant-Scoped Query Mode OR Governed Gemini AI Mode)
-  app.post('/api/v1/codriver/query', requireAuth as express.RequestHandler, async (req, res) => {
+  // School Virtual Assistant (Direct Tenant-Scoped Query Mode OR Governed Gemini AI Mode)
+  app.post('/api/v1/assistant/query', requireAuth as express.RequestHandler, async (req, res) => {
     const authedReq = req as AuthedRequest;
     try {
       const user = authedReq.authUser!;
@@ -1864,7 +1877,7 @@ export function createApiApp(): express.Express {
       }
 
       if (!aiEnabled) {
-        const direct = store.queryCoDriverDirect(user, prompt, authedReq.correlationId);
+        const direct = store.queryVirtualAssistantDirect(user, prompt, authedReq.correlationId);
         res.json({
           ...direct,
           correlationId: authedReq.correlationId,
@@ -1874,8 +1887,8 @@ export function createApiApp(): express.Express {
       }
 
       // Governed AI Mode: check ai.use permission, minimise PII, call Gemini 4 Hydrogen
-      store.requirePermission(user, 'ai.use', authedReq.correlationId, 'CODRIVER_AI', 'QUERY');
-      const directContext = store.queryCoDriverDirect(user, prompt, authedReq.correlationId);
+      store.requirePermission(user, 'ai.use', authedReq.correlationId, 'VIRTUAL_ASSISTANT_AI', 'QUERY');
+      const directContext = store.queryVirtualAssistantDirect(user, prompt, authedReq.correlationId);
       const aiRes = await generateGovernedAdvisory({
         useCase: 'MANAGEMENT_COMMENTARY',
         minimisedSummary: {
@@ -1899,6 +1912,304 @@ export function createApiApp(): express.Express {
       sendDomainError(res, err, authedReq.correlationId);
     }
   });
+
+  // Timetable, Homework, Calendar & Institutional Notice Board
+  app.get('/api/v1/academics-ops/overview', requireAuth as express.RequestHandler, (req, res) => {
+    const authedReq = req as AuthedRequest;
+    try {
+      res.json(store.getAcademicsOpsOverview(authedReq.authUser!, authedReq.correlationId));
+    } catch (err) {
+      sendDomainError(res, err, authedReq.correlationId);
+    }
+  });
+
+  app.post('/api/v1/academics-ops/timetable', requireAuth as express.RequestHandler, (req, res) => {
+    const authedReq = req as AuthedRequest;
+    try {
+      const created = store.createTimetableSlot(
+        authedReq.authUser!,
+        req.body,
+        authedReq.correlationId
+      );
+      res.status(201).json(created);
+    } catch (err) {
+      sendDomainError(res, err, authedReq.correlationId);
+    }
+  });
+
+  app.post('/api/v1/academics-ops/homework', requireAuth as express.RequestHandler, (req, res) => {
+    const authedReq = req as AuthedRequest;
+    try {
+      const created = store.createHomeworkAssignment(
+        authedReq.authUser!,
+        req.body,
+        authedReq.correlationId
+      );
+      res.status(201).json(created);
+    } catch (err) {
+      sendDomainError(res, err, authedReq.correlationId);
+    }
+  });
+
+  app.post('/api/v1/academics-ops/calendar-events', requireAuth as express.RequestHandler, (req, res) => {
+    const authedReq = req as AuthedRequest;
+    try {
+      const created = store.createCalendarEvent(
+        authedReq.authUser!,
+        req.body,
+        authedReq.correlationId
+      );
+      res.status(201).json(created);
+    } catch (err) {
+      sendDomainError(res, err, authedReq.correlationId);
+    }
+  });
+
+  app.post('/api/v1/academics-ops/notices', requireAuth as express.RequestHandler, (req, res) => {
+    const authedReq = req as AuthedRequest;
+    try {
+      const created = store.createNoticePost(
+        authedReq.authUser!,
+        req.body,
+        authedReq.correlationId
+      );
+      res.status(201).json(created);
+    } catch (err) {
+      sendDomainError(res, err, authedReq.correlationId);
+    }
+  });
+
+  // Campus Life: Library, Hostel/Boarding, Discipline & Co-Curricular Clubs
+  app.get('/api/v1/campus-life/overview', requireAuth as express.RequestHandler, (req, res) => {
+    const authedReq = req as AuthedRequest;
+    try {
+      res.json(store.getCampusLifeOverview(authedReq.authUser!, authedReq.correlationId));
+    } catch (err) {
+      sendDomainError(res, err, authedReq.correlationId);
+    }
+  });
+
+  app.post('/api/v1/campus-life/library/books', requireAuth as express.RequestHandler, (req, res) => {
+    const authedReq = req as AuthedRequest;
+    try {
+      res.status(201).json(
+        store.addLibraryBook(authedReq.authUser!, req.body, authedReq.correlationId)
+      );
+    } catch (err) {
+      sendDomainError(res, err, authedReq.correlationId);
+    }
+  });
+
+  app.post('/api/v1/campus-life/library/loans', requireAuth as express.RequestHandler, (req, res) => {
+    const authedReq = req as AuthedRequest;
+    try {
+      res.status(201).json(
+        store.issueBookLoan(authedReq.authUser!, req.body, authedReq.correlationId)
+      );
+    } catch (err) {
+      sendDomainError(res, err, authedReq.correlationId);
+    }
+  });
+
+  app.post(
+    '/api/v1/campus-life/library/loans/:id/return',
+    requireAuth as express.RequestHandler,
+    (req, res) => {
+      const authedReq = req as AuthedRequest;
+      try {
+        res.json(
+          store.returnBookLoan(
+            authedReq.authUser!,
+            String(req.params.id),
+            authedReq.correlationId
+          )
+        );
+      } catch (err) {
+        sendDomainError(res, err, authedReq.correlationId);
+      }
+    }
+  );
+
+  app.post('/api/v1/campus-life/boarding/allocate', requireAuth as express.RequestHandler, (req, res) => {
+    const authedReq = req as AuthedRequest;
+    try {
+      res.status(201).json(
+        store.allocateBoardingBed(authedReq.authUser!, req.body, authedReq.correlationId)
+      );
+    } catch (err) {
+      sendDomainError(res, err, authedReq.correlationId);
+    }
+  });
+
+  app.post(
+    '/api/v1/campus-life/boarding/:id/exeat',
+    requireAuth as express.RequestHandler,
+    (req, res) => {
+      const authedReq = req as AuthedRequest;
+      try {
+        res.json(
+          store.recordBoardingExeat(
+            authedReq.authUser!,
+            String(req.params.id),
+            req.body,
+            authedReq.correlationId
+          )
+        );
+      } catch (err) {
+        sendDomainError(res, err, authedReq.correlationId);
+      }
+    }
+  );
+
+  app.post('/api/v1/campus-life/discipline', requireAuth as express.RequestHandler, (req, res) => {
+    const authedReq = req as AuthedRequest;
+    try {
+      res.status(201).json(
+        store.createDisciplineRecord(authedReq.authUser!, req.body, authedReq.correlationId)
+      );
+    } catch (err) {
+      sendDomainError(res, err, authedReq.correlationId);
+    }
+  });
+
+  app.post(
+    '/api/v1/campus-life/discipline/:id/status',
+    requireAuth as express.RequestHandler,
+    (req, res) => {
+      const authedReq = req as AuthedRequest;
+      try {
+        const { status } = req.body as { status: 'OPEN' | 'COUNSELLING' | 'RESOLVED' };
+        res.json(
+          store.updateDisciplineStatus(
+            authedReq.authUser!,
+            String(req.params.id),
+            status,
+            authedReq.correlationId
+          )
+        );
+      } catch (err) {
+        sendDomainError(res, err, authedReq.correlationId);
+      }
+    }
+  );
+
+  app.post('/api/v1/campus-life/clubs', requireAuth as express.RequestHandler, (req, res) => {
+    const authedReq = req as AuthedRequest;
+    try {
+      res.status(201).json(
+        store.createClubSociety(authedReq.authUser!, req.body, authedReq.correlationId)
+      );
+    } catch (err) {
+      sendDomainError(res, err, authedReq.correlationId);
+    }
+  });
+
+  app.post(
+    '/api/v1/campus-life/clubs/:id/enroll',
+    requireAuth as express.RequestHandler,
+    (req, res) => {
+      const authedReq = req as AuthedRequest;
+      try {
+        const { learnerId } = req.body as { learnerId: string };
+        res.json(
+          store.enrollLearnerInClub(
+            authedReq.authUser!,
+            String(req.params.id),
+            learnerId,
+            authedReq.correlationId
+          )
+        );
+      } catch (err) {
+        sendDomainError(res, err, authedReq.correlationId);
+      }
+    }
+  );
+
+  // Kenya Statutory Payroll (PAYE, NSSF, SHIF, Housing Levy)
+  app.get('/api/v1/hr/payroll', requireAuth as express.RequestHandler, (req, res) => {
+    const authedReq = req as AuthedRequest;
+    try {
+      res.json(store.getPayrollOverview(authedReq.authUser!, authedReq.correlationId));
+    } catch (err) {
+      sendDomainError(res, err, authedReq.correlationId);
+    }
+  });
+
+  app.post('/api/v1/hr/payroll/runs', requireAuth as express.RequestHandler, (req, res) => {
+    const authedReq = req as AuthedRequest;
+    try {
+      res.status(201).json(
+        store.preparePayrollRun(authedReq.authUser!, req.body, authedReq.correlationId)
+      );
+    } catch (err) {
+      sendDomainError(res, err, authedReq.correlationId);
+    }
+  });
+
+  app.post(
+    '/api/v1/hr/payroll/runs/:id/approve',
+    requireAuth as express.RequestHandler,
+    (req, res) => {
+      const authedReq = req as AuthedRequest;
+      try {
+        res.json(
+          store.approvePayrollRun(
+            authedReq.authUser!,
+            String(req.params.id),
+            authedReq.correlationId
+          )
+        );
+      } catch (err) {
+        sendDomainError(res, err, authedReq.correlationId);
+      }
+    }
+  );
+
+  // Admissions Bulk CSV Import & Student Clearance / Exiting
+  app.post('/api/v1/learners/bulk-import', requireAuth as express.RequestHandler, (req, res) => {
+    const authedReq = req as AuthedRequest;
+    try {
+      res.status(201).json(
+        store.bulkImportLearners(authedReq.authUser!, req.body, authedReq.correlationId)
+      );
+    } catch (err) {
+      sendDomainError(res, err, authedReq.correlationId);
+    }
+  });
+
+  app.post('/api/v1/learners/clearance', requireAuth as express.RequestHandler, (req, res) => {
+    const authedReq = req as AuthedRequest;
+    try {
+      res.status(201).json(
+        store.createClearanceRecord(authedReq.authUser!, req.body, authedReq.correlationId)
+      );
+    } catch (err) {
+      sendDomainError(res, err, authedReq.correlationId);
+    }
+  });
+
+  app.post(
+    '/api/v1/learners/clearance/:id/signoff',
+    requireAuth as express.RequestHandler,
+    (req, res) => {
+      const authedReq = req as AuthedRequest;
+      try {
+        const { department } = req.body as {
+          department: 'financeCleared' | 'libraryCleared' | 'boardingCleared' | 'storesCleared';
+        };
+        res.json(
+          store.updateClearanceSignoff(
+            authedReq.authUser!,
+            String(req.params.id),
+            department,
+            authedReq.correlationId
+          )
+        );
+      } catch (err) {
+        sendDomainError(res, err, authedReq.correlationId);
+      }
+    }
+  );
 
   return app;
 }

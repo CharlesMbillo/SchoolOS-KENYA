@@ -4,8 +4,10 @@ import {
   BookOpen,
   Building2,
   CalendarDays,
+  CheckCircle2,
   ClipboardCheck,
   CloudOff,
+  FileUp,
   Info,
   RefreshCw,
   ShieldAlert,
@@ -20,6 +22,7 @@ import type {
   AttendanceException,
   AttendanceRegister,
   AuthSession,
+  ClearanceRecord,
   Learner,
   School,
   SchoolClass,
@@ -37,7 +40,7 @@ interface QueuedAttendanceMark {
   queuedAt: string;
 }
 
-export type PresenceSubTab = 'attendance' | 'subjects' | 'learners' | 'schools';
+export type PresenceSubTab = 'attendance' | 'subjects' | 'learners' | 'clearance' | 'schools';
 
 interface PresenceAcademicsProps {
   session: AuthSession;
@@ -186,6 +189,16 @@ export function PresenceAcademicsView({
   const [guardianName, setGuardianName] = useState('');
   const [evidenceRef, setEvidenceRef] = useState('AUTH-EVD-2026-NEW');
 
+  // Bulk CSV Import & Student Exit Clearance
+  const [clearances, setClearances] = useState<ClearanceRecord[]>([]);
+  const [csvText, setCsvText] = useState(
+    'firstName,lastName,gender,guardianName,evidenceRef\nImani,Ouma,FEMALE,Grace Ouma,CSV-ADM-2026-11'
+  );
+  const [bulkClassId, setBulkClassId] = useState('');
+  const [clrLearnerId, setClrLearnerId] = useState('');
+  const [clrExitType, setClrExitType] = useState<ClearanceRecord['exitType']>('TRANSFER');
+  const [clrReason, setClrReason] = useState('Parent work relocation to Mombasa');
+
   // New school form
   const [schoolCode, setSchoolCode] = useState('');
   const [schoolName, setSchoolName] = useState('');
@@ -221,13 +234,25 @@ export function PresenceAcademicsView({
       if (!newClassId && learnersRes.classes.length > 0) {
         setNewClassId(learnersRes.classes[0].id);
       }
+      if (!bulkClassId && learnersRes.classes.length > 0) {
+        setBulkClassId(learnersRes.classes[0].id);
+      }
+      if (!clrLearnerId && learnersRes.items.length > 0) {
+        setClrLearnerId(learnersRes.items[0].id);
+      }
       if (!subClassId && learnersRes.classes.length > 0) {
         setSubClassId(learnersRes.classes[0].id);
       }
 
       try {
-        const att = await apiFetch<AttendanceOverviewPayload>('/api/v1/attendance/overview');
+        const [att, clr] = await Promise.all([
+          apiFetch<AttendanceOverviewPayload>('/api/v1/attendance/overview'),
+          apiFetch<{ clearances: ClearanceRecord[] }>('/api/v1/learners/admissions-clearance').catch(
+            () => ({ clearances: [] as ClearanceRecord[] })
+          ),
+        ]);
         setAttData(att);
+        setClearances(clr.clearances);
         if (!subClassId && att.classes.length > 0) {
           setSubClassId(att.classes[0].id);
         }
@@ -1131,6 +1156,70 @@ export function PresenceAcademicsView({
     }
   }
 
+  async function handleBulkImportCsv(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      const res = await apiFetch<{ importedCount: number }>('/api/v1/learners/bulk-import', {
+        method: 'POST',
+        body: JSON.stringify({
+          csvText,
+          defaultClassId: bulkClassId,
+        }),
+      });
+      onNotify(`Bulk imported ${res.importedCount} learner record(s) cleanly.`);
+      await loadAll();
+    } catch (err) {
+      const msg =
+        err instanceof ApiClientError ? `${err.apiError.code}: ${err.apiError.message}` : 'Bulk CSV import failed.';
+      onNotify(msg, 'error');
+    }
+  }
+
+  async function handleCreateClearance(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      const rec = await apiFetch<ClearanceRecord>('/api/v1/learners/clearance', {
+        method: 'POST',
+        body: JSON.stringify({
+          learnerId: clrLearnerId,
+          exitType: clrExitType,
+          reason: clrReason,
+        }),
+      });
+      onNotify(`Initiated ${rec.exitType} clearance checklist for ${rec.learnerName}.`);
+      await loadAll();
+    } catch (err) {
+      const msg =
+        err instanceof ApiClientError ? `${err.apiError.code}: ${err.apiError.message}` : 'Failed to create clearance.';
+      onNotify(msg, 'error');
+    }
+  }
+
+  async function handleClearanceSignoff(
+    clearanceId: string,
+    department: 'financeCleared' | 'libraryCleared' | 'boardingCleared' | 'storesCleared'
+  ) {
+    try {
+      const rec = await apiFetch<ClearanceRecord>(
+        `/api/v1/learners/clearance/${clearanceId}/signoff`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ department }),
+        }
+      );
+      onNotify(
+        rec.status === 'CLEARED'
+          ? `Completed full exit clearance for ${rec.learnerName} (${rec.certificateRef}).`
+          : `Signed off ${department.replace('Cleared', '')} clearance for ${rec.learnerName}.`
+      );
+      await loadAll();
+    } catch (err) {
+      const msg =
+        err instanceof ApiClientError ? `${err.apiError.code}: ${err.apiError.message}` : 'Sign-off blocked.';
+      onNotify(msg, 'error');
+    }
+  }
+
   if (loading) {
     return <div className="h-64 bg-white border border-slate-200 rounded-lg animate-pulse" />;
   }
@@ -1173,6 +1262,7 @@ export function PresenceAcademicsView({
               { id: 'attendance', label: 'Registers & Discrepancies' },
               { id: 'subjects', label: 'Subject Attendance & Reports' },
               { id: 'learners', label: 'Learners & Guardians' },
+              { id: 'clearance', label: 'Bulk CSV & Exit Clearance' },
               { id: 'schools', label: 'Schools & Campuses' },
             ] as const
           ).map((item) => (
@@ -2051,7 +2141,165 @@ export function PresenceAcademicsView({
         </div>
       )}
 
-      {/* SUBTAB 4: SCHOOLS & CAMPUSES */}
+      {/* SUBTAB 4: BULK CSV ADMISSIONS & MULTI-DEPARTMENT EXIT CLEARANCE */}
+      {subTab === 'clearance' && (
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+          <div className="xl:col-span-2 space-y-6">
+            <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    Multi-Department Student Exit &amp; Transfer Clearance
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Checks Fee balances, Library book loans, Hostel beds, and Stores before issuing a Leaving Certificate reference.
+                  </p>
+                </div>
+                <CheckCircle2 className="w-4 h-4 text-slate-400" />
+              </div>
+              <div className="divide-y divide-slate-100">
+                {clearances.length === 0 ? (
+                  <div className="p-6 text-xs text-slate-500">No active exit or transfer clearances.</div>
+                ) : (
+                  clearances.map((rec) => (
+                    <div key={rec.id} className="p-4 space-y-3 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="text-sm font-semibold text-slate-900">
+                            {rec.learnerName} ({rec.learnerNumber})
+                          </span>{' '}
+                          <span className="font-mono text-slate-500">
+                            · {rec.className} · {rec.exitType}
+                          </span>
+                        </div>
+                        <span
+                          className={`font-mono font-semibold ${
+                            rec.status === 'CLEARED' ? 'text-emerald-700' : 'text-amber-700'
+                          }`}
+                        >
+                          {rec.status}
+                          {rec.certificateRef ? ` · ${rec.certificateRef}` : ''}
+                        </span>
+                      </div>
+                      <div className="text-slate-600">{rec.reason}</div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                        {(
+                          [
+                            { key: 'financeCleared', label: 'Finance / Fees' },
+                            { key: 'libraryCleared', label: 'Library Books' },
+                            { key: 'boardingCleared', label: 'Hostel / Beds' },
+                            { key: 'storesCleared', label: 'Uniform / Stores' },
+                          ] as const
+                        ).map((dept) => {
+                          const cleared = rec[dept.key];
+                          return (
+                            <button
+                              key={dept.key}
+                              type="button"
+                              disabled={cleared}
+                              onClick={() => handleClearanceSignoff(rec.id, dept.key)}
+                              className={`px-2.5 py-1.5 rounded border text-left font-mono transition-colors ${
+                                cleared
+                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800 cursor-default'
+                                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              {dept.label}: {cleared ? 'CLEARED' : 'Sign Off'}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </section>
+          </div>
+
+          <div className="space-y-6">
+            <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Bulk CSV Admissions Import
+                </h3>
+                <FileUp className="w-4 h-4 text-slate-400" />
+              </div>
+              <p className="text-xs text-slate-500">
+                Format: <span className="font-mono">firstName,lastName,MALE|FEMALE,guardianName,evidenceRef</span>
+              </p>
+              <form onSubmit={handleBulkImportCsv} className="space-y-3">
+                <select
+                  value={bulkClassId}
+                  onChange={(e) => setBulkClassId(e.target.value)}
+                  className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-md bg-white"
+                >
+                  {classes.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      Target Class: {c.name} ({c.code})
+                    </option>
+                  ))}
+                </select>
+                <textarea
+                  rows={4}
+                  value={csvText}
+                  onChange={(e) => setCsvText(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-md"
+                />
+                <button
+                  type="submit"
+                  className="w-full py-2 px-4 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800 whitespace-nowrap"
+                >
+                  Import CSV Learners
+                </button>
+              </form>
+            </section>
+
+            <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
+              <h3 className="text-sm font-semibold text-slate-900">
+                Initiate Student Exit Clearance
+              </h3>
+              <form onSubmit={handleCreateClearance} className="space-y-3">
+                <select
+                  value={clrLearnerId}
+                  onChange={(e) => setClrLearnerId(e.target.value)}
+                  className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-md bg-white"
+                >
+                  {learners.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.learnerNumber} · {l.firstName} {l.lastName}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={clrExitType}
+                  onChange={(e) => setClrExitType(e.target.value as ClearanceRecord['exitType'])}
+                  className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-md bg-white"
+                >
+                  <option value="TRANSFER">TRANSFER</option>
+                  <option value="GRADUATION">GRADUATION</option>
+                  <option value="WITHDRAWAL">WITHDRAWAL</option>
+                </select>
+                <textarea
+                  rows={2}
+                  required
+                  value={clrReason}
+                  onChange={(e) => setClrReason(e.target.value)}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md"
+                />
+                <button
+                  type="submit"
+                  disabled={learners.length === 0}
+                  className="w-full py-2 px-4 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap"
+                >
+                  Start Clearance Checklist
+                </button>
+              </form>
+            </section>
+          </div>
+        </div>
+      )}
+
+      {/* SUBTAB 5: SCHOOLS & CAMPUSES */}
       {subTab === 'schools' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <section className="lg:col-span-2 bg-white border border-slate-200 rounded-lg divide-y divide-slate-200">

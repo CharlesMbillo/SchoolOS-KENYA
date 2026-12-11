@@ -881,5 +881,191 @@ export interface TermAttendanceDayRecord {
   contextNote?: string;
 }
 
+export type TimetableDay = 'MON' | 'TUE' | 'WED' | 'THU' | 'FRI';
 
+export interface TimetableSlot {
+  id: string;
+  tenantId: string;
+  classId: string;
+  className: string;
+  dayOfWeek: TimetableDay;
+  periodSlot: string;
+  subjectCode: string;
+  subjectName: string;
+  teacherId: string;
+  teacherName: string;
+  room: string;
+}
 
+export interface HomeworkAssignment {
+  id: string;
+  tenantId: string;
+  classId: string;
+  className: string;
+  subjectCode: string;
+  subjectName: string;
+  title: string;
+  instructions: string;
+  dueDate: string;
+  resourceType: 'HOMEWORK' | 'REVISION_NOTES' | 'PRACTICAL_PROJECT';
+  createdBy: string;
+  createdAt: string;
+  submissionCount: number;
+  cohortCount: number;
+}
+
+export interface CalendarEvent {
+  id: string;
+  tenantId: string;
+  title: string;
+  category: 'ACADEMIC' | 'EXAMS' | 'CO_CURRICULAR' | 'PARENTS_DAY' | 'TERM_DATE';
+  startDate: string;
+  endDate: string;
+  audience: 'ALL_SCHOOL' | 'STAFF' | 'PARENTS';
+  location: string;
+  description: string;
+}
+
+export interface NoticeBoardPost {
+  id: string;
+  tenantId: string;
+  title: string;
+  body: string;
+  audience: 'ALL' | 'PARENTS' | 'STAFF';
+  priority: 'NORMAL' | 'IMPORTANT' | 'URGENT';
+  postedBy: string;
+  postedAt: string;
+}
+
+export interface LibraryBook {
+  id: string;
+  tenantId: string;
+  isbn: string;
+  title: string;
+  author: string;
+  category: string;
+  shelfCode: string;
+  totalCopies: number;
+  availableCopies: number;
+}
+
+export interface BookLoan {
+  id: string;
+  tenantId: string;
+  bookId: string;
+  bookTitle: string;
+  isbn: string;
+  borrowerType: 'LEARNER' | 'STAFF';
+  borrowerId: string;
+  borrowerName: string;
+  issuedDate: string;
+  dueDate: string;
+  returnedDate?: string;
+  status: 'BORROWED' | 'RETURNED' | 'OVERDUE';
+  issuedBy: string;
+}
+
+export interface HostelDormitory {
+  id: string;
+  tenantId: string;
+  code: string;
+  name: string;
+  genderSection: 'BOYS' | 'GIRLS';
+  matronOrPatron: string;
+  bedCapacity: number;
+  occupiedBeds: number;
+}
+
+export interface BoardingAllocation {
+  id: string;
+  tenantId: string;
+  dormitoryId: string;
+  dormitoryName: string;
+  bedNumber: string;
+  learnerId: string;
+  learnerNumber: string;
+  learnerName: string;
+  className: string;
+  boardingStatus: 'RESIDENT' | 'ON_EXEAT' | 'CHECKED_OUT';
+  lastExeatNote?: string;
+  exeatReturnDate?: string;
+}
+
+export interface DisciplineRecord {
+  id: string;
+  tenantId: string;
+  learnerId: string;
+  learnerNumber: string;
+  learnerName: string;
+  className: string;
+  incidentDate: string;
+  category: 'CONDUCT' | 'UNIFORM' | 'ABSENTEEISM' | 'BULLYING' | 'ACADEMIC_HONESTY';
+  severity: 'LOW' | 'MODERATE' | 'HIGH';
+  description: string;
+  actionTaken: string;
+  status: 'OPEN' | 'COUNSELLING' | 'RESOLVED';
+  recordedBy: string;
+  guardianNotified: boolean;
+}
+
+export interface ClubSociety {
+  id: string;
+  tenantId: string;
+  name: string;
+  category: 'STEM' | 'SPORTS' | 'ARTS_CULTURE' | 'LEADERSHIP';
+  patronName: string;
+  meetingSchedule: string;
+  memberLearnerIds: string[];
+  memberCount: number;
+}
+
+export interface PayrollPayslip {
+  staffId: string;
+  staffNo: string;
+  fullName: string;
+  designation: string;
+  basicSalaryKes: string;
+  allowancesKes: string;
+  grossPayKes: string;
+  nssfKes: string;
+  shifKes: string;
+  housingLevyKes: string;
+  payeKes: string;
+  netPayKes: string;
+}
+
+export interface PayrollRun {
+  id: string;
+  tenantId: string;
+  monthLabel: string;
+  totalGrossKes: string;
+  totalDeductionsKes: string;
+  totalNetKes: string;
+  staffCount: number;
+  status: 'DRAFT' | 'APPROVED_PAID';
+  preparedById: string;
+  preparedByName: string;
+  preparedAt: string;
+  approvedByName?: string;
+  approvedAt?: string;
+  payslips: PayrollPayslip[];
+}
+
+export interface ClearanceRecord {
+  id: string;
+  tenantId: string;
+  learnerId: string;
+  learnerNumber: string;
+  learnerName: string;
+  className: string;
+  exitType: 'TRANSFER' | 'GRADUATION' | 'WITHDRAWAL';
+  reason: string;
+  financeCleared: boolean;
+  libraryCleared: boolean;
+  boardingCleared: boolean;
+  storesCleared: boolean;
+  status: 'IN_PROGRESS' | 'CLEARED';
+  certificateRef?: string;
+  requestedAt: string;
+  completedAt?: string;
+}

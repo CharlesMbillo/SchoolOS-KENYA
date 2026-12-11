@@ -237,7 +237,7 @@ export function SystemSettingsView({ session, scrollSection, onNotify }: SystemS
                   checked={aiDefaultEnabled}
                   onChange={(e) => setAiDefaultEnabled(e.target.checked)}
                 />
-                Allow Co-Driver External AI by default (§13)
+                Allow Virtual Assistant External AI by default (§13)
               </label>
             </div>
           </div>

@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Bot, Database, Send, Shield, X } from 'lucide-react';
 import { ApiClientError, apiFetch } from '../api/client';
-import type { AuthSession, CoDriverReply } from '../types';
+import type { AuthSession, VirtualAssistantReply } from '../types';
 
-interface CoDriverDrawerProps {
+interface VirtualAssistantDrawerProps {
   session: AuthSession;
   open: boolean;
   onClose: () => void;
@@ -12,7 +12,7 @@ interface CoDriverDrawerProps {
 interface ChatTurn {
   id: string;
   question: string;
-  reply?: CoDriverReply;
+  reply?: VirtualAssistantReply;
   error?: string;
 }
 
@@ -30,7 +30,11 @@ const PREPARED_QUERIES = [
   'Show active buses and transport routes',
 ];
 
-export function CoDriverDrawer({ session, open, onClose }: CoDriverDrawerProps) {
+export function VirtualAssistantDrawer({
+  session,
+  open,
+  onClose,
+}: VirtualAssistantDrawerProps) {
   // PRD §13: AI disabled by default pending approval (Direct Query Mode works deterministically)
   const [aiEnabled, setAiEnabled] = useState(false);
   const [input, setInput] = useState('');
@@ -48,7 +52,7 @@ export function CoDriverDrawer({ session, open, onClose }: CoDriverDrawerProps) 
     setTurns((prev) => [...prev, { id: turnId, question: trimmed }]);
 
     try {
-      const reply = await apiFetch<CoDriverReply>('/api/v1/codriver/query', {
+      const reply = await apiFetch<VirtualAssistantReply>('/api/v1/assistant/query', {
         method: 'POST',
         body: JSON.stringify({ prompt: trimmed, aiEnabled }),
       });
@@ -78,7 +82,7 @@ export function CoDriverDrawer({ session, open, onClose }: CoDriverDrawerProps) 
           </div>
           <div className="min-w-0">
             <div className="text-sm font-semibold text-white truncate">
-              School Co-Driver
+              School Virtual Assistant
             </div>
             <div className="text-[11px] font-mono text-slate-400 truncate">
               {aiEnabled ? 'Governed Gemini Advisory' : 'Database Direct Query Mode'}
@@ -88,7 +92,7 @@ export function CoDriverDrawer({ session, open, onClose }: CoDriverDrawerProps) 
         <button
           onClick={onClose}
           className="p-1 text-slate-400 hover:text-white"
-          aria-label="Close Co-Driver"
+          aria-label="Close Virtual Assistant"
         >
           <X className="w-4 h-4" />
         </button>
@@ -116,7 +120,7 @@ export function CoDriverDrawer({ session, open, onClose }: CoDriverDrawerProps) 
           <span className="text-slate-400">External AI Advisory</span>
           <button
             onClick={() => setAiEnabled((v) => !v)}
-            className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
+            className={`px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap ${
               aiEnabled
                 ? 'bg-amber-500 text-slate-950'
                 : 'bg-slate-800 text-slate-300 border border-slate-700 hover:text-white'
@@ -231,14 +235,14 @@ export function CoDriverDrawer({ session, open, onClose }: CoDriverDrawerProps) 
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask anything about your school..."
+            placeholder="Ask School Virtual Assistant..."
             className="flex-1 bg-white text-slate-900 placeholder:text-slate-400 text-xs px-3 py-2.5 rounded-md focus:outline-none"
           />
           <button
             type="submit"
             disabled={busy || !input.trim()}
             className="p-2.5 bg-amber-500 text-slate-950 rounded-md hover:bg-amber-400 disabled:opacity-50"
-            aria-label="Send Co-Driver query"
+            aria-label="Send Virtual Assistant query"
           >
             <Send className="w-4 h-4" />
           </button>

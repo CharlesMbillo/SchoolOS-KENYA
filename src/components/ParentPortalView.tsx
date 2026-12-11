@@ -1,8 +1,13 @@
 import { useEffect, useState } from 'react';
 import {
+  BedDouble,
+  BookOpen,
   Bus,
+  CalendarDays,
   ClipboardCheck,
+  Clock,
   FileSpreadsheet,
+  Megaphone,
   Receipt,
   ShieldAlert,
   ShieldCheck,
@@ -349,6 +354,160 @@ export function ParentPortalView({ session, scrollSection, onNotify }: ParentPor
               {data.transportRoutes.map((rt) => (
                 <div key={rt.id} className="font-mono text-slate-600">
                   {rt.routeCode} · {rt.name} ({rt.vehicleReg})
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      </div>
+
+      {/* Homework, Timetable, Notice Board & Welfare */}
+      <div id="parent-homework" className="grid grid-cols-1 lg:grid-cols-2 gap-6 scroll-mt-4">
+        <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-slate-900">
+              Homework &amp; Study Assignments
+            </h3>
+            <BookOpen className="w-4 h-4 text-slate-400" />
+          </div>
+          <div className="divide-y divide-slate-100 text-xs">
+            {(data.homework ?? []).length === 0 ? (
+              <div className="p-5 text-slate-500">No homework posted for dependant&apos;s class.</div>
+            ) : (
+              (data.homework ?? []).map((hw) => (
+                <div key={hw.id} className="p-4 space-y-1">
+                  <div className="flex items-center justify-between font-mono text-slate-500">
+                    <span>
+                      {hw.className} · {hw.subjectCode} ({hw.subjectName})
+                    </span>
+                    <span className="font-semibold text-slate-900">Due {hw.dueDate}</span>
+                  </div>
+                  <div className="text-sm font-semibold text-slate-900">{hw.title}</div>
+                  <div className="text-slate-600">{hw.instructions}</div>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+
+        <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-slate-900">
+              Weekly Class Timetable
+            </h3>
+            <Clock className="w-4 h-4 text-slate-400" />
+          </div>
+          <div className="divide-y divide-slate-100 text-xs">
+            {(data.timetable ?? []).length === 0 ? (
+              <div className="p-5 text-slate-500">Timetable schedule pending publication.</div>
+            ) : (
+              (data.timetable ?? []).map((slot) => (
+                <div key={slot.id} className="px-4 py-3 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-slate-900">
+                      {slot.subjectName} ({slot.subjectCode})
+                    </div>
+                    <div className="text-slate-500">
+                      {slot.teacherName} · {slot.room}
+                    </div>
+                  </div>
+                  <div className="font-mono text-right text-slate-700">
+                    <div>{slot.dayOfWeek}</div>
+                    <div>{slot.periodSlot}</div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+      </div>
+
+      {/* Notices, Calendar, Library, Boarding & Co-Curricular */}
+      <div id="parent-notices" className="grid grid-cols-1 lg:grid-cols-2 gap-6 scroll-mt-4">
+        <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-slate-900">
+              Notice Board &amp; Term Calendar
+            </h3>
+            <Megaphone className="w-4 h-4 text-slate-400" />
+          </div>
+          <div className="p-4 space-y-4 text-xs">
+            <div className="space-y-2.5">
+              {(data.notices ?? []).map((n) => (
+                <div key={n.id} className="p-3 border border-slate-200 rounded-md space-y-1">
+                  <div className="flex justify-between font-mono text-[11px] text-slate-500">
+                    <span>{n.priority}</span>
+                    <span>{formatUtcTime(n.postedAt)}</span>
+                  </div>
+                  <div className="font-semibold text-slate-900">{n.title}</div>
+                  <div className="text-slate-600">{n.body}</div>
+                </div>
+              ))}
+            </div>
+            {(data.calendarEvents ?? []).length > 0 && (
+              <div className="pt-3 border-t border-slate-100 space-y-2">
+                <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                  <CalendarDays className="w-3.5 h-3.5 text-slate-500" />
+                  <span>Upcoming Term Dates</span>
+                </div>
+                {(data.calendarEvents ?? []).map((ev) => (
+                  <div key={ev.id} className="flex justify-between font-mono text-slate-600">
+                    <span>{ev.title}</span>
+                    <span>{ev.startDate}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+
+        <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-slate-900">
+              Library Loans, Boarding &amp; Co-Curricular Welfare
+            </h3>
+            <BedDouble className="w-4 h-4 text-slate-400" />
+          </div>
+          <div className="p-4 space-y-3 text-xs">
+            <div>
+              <div className="font-semibold text-slate-900 mb-1">Hostel &amp; Exeat Status</div>
+              {(data.boarding ?? []).length === 0 ? (
+                <div className="text-slate-500">Day scholar / No hostel bed assigned.</div>
+              ) : (
+                (data.boarding ?? []).map((b) => (
+                  <div key={b.id} className="font-mono text-slate-700">
+                    {b.dormitoryName} ({b.bedNumber}) · <span className="font-semibold">{b.boardingStatus}</span>
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="pt-2 border-t border-slate-100">
+              <div className="font-semibold text-slate-900 mb-1">Library Book Circulation</div>
+              {(data.bookLoans ?? []).length === 0 ? (
+                <div className="text-slate-500">No active library book loans.</div>
+              ) : (
+                (data.bookLoans ?? []).map((l) => (
+                  <div key={l.id} className="flex justify-between font-mono text-slate-700">
+                    <span>{l.bookTitle}</span>
+                    <span>{l.status} (Due {l.dueDate})</span>
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="pt-2 border-t border-slate-100">
+              <div className="font-semibold text-slate-900 mb-1">Co-Curricular Clubs &amp; Conduct</div>
+              {(data.clubs ?? []).length === 0 ? (
+                <div className="text-slate-500">No active club memberships recorded.</div>
+              ) : (
+                (data.clubs ?? []).map((c) => (
+                  <div key={c.id} className="text-slate-700 font-mono">
+                    {c.name} ({c.category}) · {c.meetingSchedule}
+                  </div>
+                ))
+              )}
+              {(data.disciplineRecords ?? []).map((d) => (
+                <div key={d.id} className="mt-1.5 text-amber-800 bg-amber-50 border border-amber-200 rounded p-2">
+                  Pastoral Note ({d.incidentDate}): {d.description} — {d.status}
                 </div>
               ))}
             </div>

@@ -45,6 +45,19 @@ import type {
   DataPrivacyDecisionRecord,
   DataPrivacyExclusionCheck,
   TermAttendanceDayRecord,
+  TimetableDay,
+  TimetableSlot,
+  HomeworkAssignment,
+  CalendarEvent,
+  NoticeBoardPost,
+  LibraryBook,
+  BookLoan,
+  BoardingAllocation,
+  DisciplineRecord,
+  ClubSociety,
+  PayrollPayslip,
+  PayrollRun,
+  ClearanceRecord,
 } from './types.ts';
 
 export type ApiErrorCode =
@@ -2422,14 +2435,14 @@ class SchoolOsStore {
     return delivery;
   }
 
-  queryCoDriverDirect(user: SyntheticUser, prompt: string, correlationId: string) {
+  queryVirtualAssistantDirect(user: SyntheticUser, prompt: string, correlationId: string) {
     const q = prompt.trim().toLowerCase();
     const tId = user.tenantId;
     const tenant = this.state.tenants.find((t) => t.id === tId);
     const schools = this.state.schools.filter((s) => s.tenantId === tId);
 
     if (q.includes('student') || q.includes('learner') || q.includes('enrol')) {
-      this.requirePermission(user, 'learner.read', correlationId, 'CODRIVER', 'STUDENT_COUNT');
+      this.requirePermission(user, 'learner.read', correlationId, 'VIRTUAL_ASSISTANT', 'STUDENT_COUNT');
       const all = this.state.learners.filter((l) => l.tenantId === tId);
       const active = all.filter((l) => l.enrolmentStatus === 'ACTIVE').length;
       const transferred = all.filter((l) => l.enrolmentStatus === 'TRANSFERRED').length;
@@ -2442,7 +2455,7 @@ class SchoolOsStore {
     }
 
     if (q.includes('fee') || q.includes('balance') || q.includes('finance') || q.includes('dsfc') || q.includes('kpi')) {
-      this.requirePermission(user, 'finance.read', correlationId, 'CODRIVER', 'FEE_SUMMARY');
+      this.requirePermission(user, 'finance.read', correlationId, 'VIRTUAL_ASSISTANT', 'FEE_SUMMARY');
       const invoices = this.state.invoices.filter((i) => i.tenantId === tId);
       const outstandingCents = invoices.reduce((acc, i) => acc + toCents(i.balanceAmount), 0);
       const close = this.state.dailyCloses.find((d) => d.tenantId === tId);
@@ -2455,7 +2468,7 @@ class SchoolOsStore {
     }
 
     if (q.includes('bus') || q.includes('transport') || q.includes('route')) {
-      this.requirePermission(user, 'transport.read', correlationId, 'CODRIVER', 'TRANSPORT');
+      this.requirePermission(user, 'transport.read', correlationId, 'VIRTUAL_ASSISTANT', 'TRANSPORT');
       const routes = this.state.transportRoutes.filter((r) => r.tenantId === tId && r.status === 'ACTIVE');
       const totalAssigned = routes.reduce((acc, r) => acc + r.assignedLearners, 0);
       return {
@@ -2781,6 +2794,34 @@ class SchoolOsStore {
         status: r.status,
       }));
 
+    const childClassIds = new Set(learners.map((l) => l.classId));
+    const homework = this.state.homeworkAssignments.filter(
+      (h) => h.tenantId === tId && childClassIds.has(h.classId)
+    );
+    const timetable = this.state.timetableSlots.filter(
+      (t) => t.tenantId === tId && childClassIds.has(t.classId)
+    );
+    const notices = this.state.noticeBoardPosts.filter(
+      (n) => n.tenantId === tId && (n.audience === 'ALL' || n.audience === 'PARENTS')
+    );
+    const calendarEvents = this.state.calendarEvents.filter(
+      (c) => c.tenantId === tId && (c.audience === 'ALL_SCHOOL' || c.audience === 'PARENTS')
+    );
+    const bookLoans = this.state.bookLoans.filter(
+      (b) => b.tenantId === tId && childIds.includes(b.borrowerId)
+    );
+    const boarding = this.state.boardingAllocations.filter(
+      (b) => b.tenantId === tId && childIds.includes(b.learnerId)
+    );
+    const disciplineRecords = this.state.disciplineRecords.filter(
+      (d) => d.tenantId === tId && childIds.includes(d.learnerId)
+    );
+    const clubs = this.state.clubSocieties.filter(
+      (c) =>
+        c.tenantId === tId &&
+        c.memberLearnerIds.some((id) => childIds.includes(id))
+    );
+
     return {
       guardianName: user.fullName,
       linkedLearnerIds: childIds,
@@ -2793,6 +2834,14 @@ class SchoolOsStore {
       servicePoints,
       queueTickets,
       transportRoutes,
+      homework,
+      timetable,
+      notices,
+      calendarEvents,
+      bookLoans,
+      boarding,
+      disciplineRecords,
+      clubs,
     };
   }
 
@@ -4065,6 +4114,891 @@ class SchoolOsStore {
       exclusionMatrix,
       decisions,
     };
+  }
+
+  // Timetable, Homework/LMS, Calendar & Official Notice Board
+  getAcademicsOpsOverview(user: SyntheticUser, correlationId: string) {
+    this.requirePermission(user, 'school.read', correlationId, 'ACADEMICS_OPS', 'OVERVIEW');
+    const tId = user.tenantId;
+    return {
+      classes: this.state.classes.filter((c) => c.tenantId === tId),
+      teachers: this.state.staff.filter((s) => s.tenantId === tId),
+      subjects: EXAM_SUBJECTS,
+      timetableSlots: this.state.timetableSlots.filter((t) => t.tenantId === tId),
+      homeworkAssignments: this.state.homeworkAssignments.filter((h) => h.tenantId === tId),
+      calendarEvents: this.state.calendarEvents.filter((c) => c.tenantId === tId),
+      noticeBoardPosts: this.state.noticeBoardPosts.filter((n) => n.tenantId === tId),
+    };
+  }
+
+  createTimetableSlot(
+    user: SyntheticUser,
+    body: {
+      classId: string;
+      dayOfWeek: TimetableDay;
+      periodSlot: string;
+      subjectCode: string;
+      teacherId: string;
+      room: string;
+    },
+    correlationId: string
+  ): TimetableSlot {
+    const canEdit =
+      this.hasPermission(user.role, 'exam.write') ||
+      this.hasPermission(user.role, 'school.write');
+    if (!canEdit) {
+      this.requirePermission(user, 'school.write', correlationId, 'TIMETABLE', 'CREATE');
+    }
+    const cls = this.state.classes.find(
+      (c) => c.id === body.classId && c.tenantId === user.tenantId
+    );
+    if (!cls) throw new DomainError(404, 'NOT_FOUND', 'Class not found.');
+    const teacher = this.state.staff.find(
+      (s) => s.id === body.teacherId && s.tenantId === user.tenantId
+    );
+    if (!teacher) throw new DomainError(404, 'NOT_FOUND', 'Teacher/staff record not found.');
+    const subjectMeta = EXAM_SUBJECTS.find((s) => s.code === body.subjectCode) ?? {
+      code: body.subjectCode,
+      name: body.subjectCode,
+    };
+
+    const classClash = this.state.timetableSlots.find(
+      (s) =>
+        s.tenantId === user.tenantId &&
+        s.classId === cls.id &&
+        s.dayOfWeek === body.dayOfWeek &&
+        s.periodSlot === body.periodSlot
+    );
+    if (classClash) {
+      throw new DomainError(
+        409,
+        'VERSION_CONFLICT',
+        `Timetable clash: ${cls.name} already has ${classClash.subjectName} on ${body.dayOfWeek} (${body.periodSlot}).`
+      );
+    }
+
+    const teacherClash = this.state.timetableSlots.find(
+      (s) =>
+        s.tenantId === user.tenantId &&
+        s.teacherId === teacher.id &&
+        s.dayOfWeek === body.dayOfWeek &&
+        s.periodSlot === body.periodSlot
+    );
+    if (teacherClash) {
+      throw new DomainError(
+        409,
+        'VERSION_CONFLICT',
+        `Teacher clash: ${teacher.fullName} is already teaching ${teacherClash.className} on ${body.dayOfWeek} (${body.periodSlot}).`
+      );
+    }
+
+    const slot: TimetableSlot = {
+      id: `tt-${crypto.randomUUID().slice(0, 8)}`,
+      tenantId: user.tenantId,
+      classId: cls.id,
+      className: cls.name,
+      dayOfWeek: body.dayOfWeek,
+      periodSlot: body.periodSlot,
+      subjectCode: subjectMeta.code,
+      subjectName: subjectMeta.name,
+      teacherId: teacher.id,
+      teacherName: teacher.fullName,
+      room: body.room.trim() || 'Room TBD',
+    };
+    this.state.timetableSlots.push(slot);
+    this.appendAudit({
+      tenantId: user.tenantId,
+      actorType: 'USER',
+      actorId: user.id,
+      actorRole: user.role,
+      action: 'TIMETABLE_SLOT_CREATED',
+      entityType: 'TIMETABLE_SLOT',
+      entityId: slot.id,
+      correlationId,
+      reasonCode: 'ACADEMIC_SCHEDULING',
+      beforeState: {},
+      afterState: { className: slot.className, day: slot.dayOfWeek, period: slot.periodSlot },
+      sensitivityClass: 'PUBLIC_OPS',
+      summary: `Scheduled ${slot.subjectName} for ${slot.className} (${slot.dayOfWeek} ${slot.periodSlot}) with ${slot.teacherName}.`,
+    });
+    return slot;
+  }
+
+  createHomeworkAssignment(
+    user: SyntheticUser,
+    body: {
+      classId: string;
+      subjectCode: string;
+      title: string;
+      instructions: string;
+      dueDate: string;
+      resourceType: HomeworkAssignment['resourceType'];
+    },
+    correlationId: string
+  ): HomeworkAssignment {
+    const canPublish =
+      this.hasPermission(user.role, 'exam.write') ||
+      this.hasPermission(user.role, 'attendance.write') ||
+      this.hasPermission(user.role, 'school.write');
+    if (!canPublish) {
+      this.requirePermission(user, 'exam.write', correlationId, 'HOMEWORK', 'CREATE');
+    }
+    const cls = this.state.classes.find(
+      (c) => c.id === body.classId && c.tenantId === user.tenantId
+    );
+    if (!cls) throw new DomainError(404, 'NOT_FOUND', 'Class not found.');
+    if (!body.title?.trim() || !body.instructions?.trim()) {
+      throw new DomainError(400, 'VALIDATION_FAILED', 'Title and instructions are required.');
+    }
+    const subjectMeta = EXAM_SUBJECTS.find((s) => s.code === body.subjectCode) ?? {
+      code: body.subjectCode,
+      name: body.subjectCode,
+    };
+    const item: HomeworkAssignment = {
+      id: `hw-${crypto.randomUUID().slice(0, 8)}`,
+      tenantId: user.tenantId,
+      classId: cls.id,
+      className: cls.name,
+      subjectCode: subjectMeta.code,
+      subjectName: subjectMeta.name,
+      title: body.title.trim(),
+      instructions: body.instructions.trim(),
+      dueDate: body.dueDate || '2026-12-18',
+      resourceType: body.resourceType || 'HOMEWORK',
+      createdBy: user.fullName,
+      createdAt: new Date().toISOString(),
+      submissionCount: 0,
+      cohortCount: Math.max(cls.learnerCount, 30),
+    };
+    this.state.homeworkAssignments.unshift(item);
+    return item;
+  }
+
+  createCalendarEvent(
+    user: SyntheticUser,
+    body: {
+      title: string;
+      category: CalendarEvent['category'];
+      startDate: string;
+      endDate: string;
+      audience: CalendarEvent['audience'];
+      location: string;
+      description: string;
+    },
+    correlationId: string
+  ): CalendarEvent {
+    this.requirePermission(user, 'school.write', correlationId, 'CALENDAR_EVENT', 'CREATE');
+    if (!body.title?.trim()) {
+      throw new DomainError(400, 'VALIDATION_FAILED', 'Event title is required.');
+    }
+    const ev: CalendarEvent = {
+      id: `cal-${crypto.randomUUID().slice(0, 8)}`,
+      tenantId: user.tenantId,
+      title: body.title.trim(),
+      category: body.category || 'ACADEMIC',
+      startDate: body.startDate || '2026-12-15',
+      endDate: body.endDate || body.startDate || '2026-12-15',
+      audience: body.audience || 'ALL_SCHOOL',
+      location: body.location?.trim() || 'Main Campus',
+      description: body.description?.trim() || '',
+    };
+    this.state.calendarEvents.unshift(ev);
+    return ev;
+  }
+
+  createNoticePost(
+    user: SyntheticUser,
+    body: {
+      title: string;
+      body: string;
+      audience: NoticeBoardPost['audience'];
+      priority: NoticeBoardPost['priority'];
+    },
+    correlationId: string
+  ): NoticeBoardPost {
+    const canPost =
+      this.hasPermission(user.role, 'school.write') ||
+      this.hasPermission(user.role, 'comms.send');
+    if (!canPost) {
+      this.requirePermission(user, 'school.write', correlationId, 'NOTICE_BOARD', 'CREATE');
+    }
+    if (!body.title?.trim() || !body.body?.trim()) {
+      throw new DomainError(400, 'VALIDATION_FAILED', 'Notice title and body are required.');
+    }
+    const post: NoticeBoardPost = {
+      id: `not-${crypto.randomUUID().slice(0, 8)}`,
+      tenantId: user.tenantId,
+      title: body.title.trim(),
+      body: body.body.trim(),
+      audience: body.audience || 'ALL',
+      priority: body.priority || 'NORMAL',
+      postedBy: user.fullName,
+      postedAt: new Date().toISOString(),
+    };
+    this.state.noticeBoardPosts.unshift(post);
+    return post;
+  }
+
+  // Campus Life: Library, Hostel/Boarding, Discipline & Co-Curricular Clubs
+  getCampusLifeOverview(user: SyntheticUser, correlationId: string) {
+    this.requirePermission(user, 'school.read', correlationId, 'CAMPUS_LIFE', 'OVERVIEW');
+    const tId = user.tenantId;
+    const canLearners = this.hasPermission(user.role, 'learner.read');
+    return {
+      libraryBooks: this.state.libraryBooks.filter((b) => b.tenantId === tId),
+      bookLoans: this.state.bookLoans.filter((l) => l.tenantId === tId),
+      hostelDormitories: this.state.hostelDormitories.filter((d) => d.tenantId === tId),
+      boardingAllocations: this.state.boardingAllocations.filter((a) => a.tenantId === tId),
+      disciplineRecords: this.state.disciplineRecords.filter((r) => r.tenantId === tId),
+      clubSocieties: this.state.clubSocieties.filter((c) => c.tenantId === tId),
+      learners: canLearners ? this.listLearners(user, correlationId) : [],
+      staff: this.state.staff.filter((s) => s.tenantId === tId),
+    };
+  }
+
+  addLibraryBook(
+    user: SyntheticUser,
+    body: {
+      isbn: string;
+      title: string;
+      author: string;
+      category: string;
+      shelfCode: string;
+      totalCopies: number;
+    },
+    correlationId: string
+  ): LibraryBook {
+    const canWrite =
+      this.hasPermission(user.role, 'school.write') ||
+      this.hasPermission(user.role, 'procurement.prepare');
+    if (!canWrite) {
+      this.requirePermission(user, 'school.write', correlationId, 'LIBRARY_BOOK', 'CREATE');
+    }
+    const copies = Math.max(1, Number(body.totalCopies || 1));
+    const book: LibraryBook = {
+      id: `lib-${crypto.randomUUID().slice(0, 8)}`,
+      tenantId: user.tenantId,
+      isbn: body.isbn.trim() || '978-9966-00-000-0',
+      title: body.title.trim(),
+      author: body.author.trim() || 'Unknown Author',
+      category: body.category.trim() || 'General',
+      shelfCode: body.shelfCode.trim() || 'G-01',
+      totalCopies: copies,
+      availableCopies: copies,
+    };
+    this.state.libraryBooks.unshift(book);
+    return book;
+  }
+
+  issueBookLoan(
+    user: SyntheticUser,
+    body: {
+      bookId: string;
+      learnerId: string;
+      dueDate: string;
+    },
+    correlationId: string
+  ): BookLoan {
+    const canIssue =
+      this.hasPermission(user.role, 'learner.write') ||
+      this.hasPermission(user.role, 'attendance.write') ||
+      this.hasPermission(user.role, 'school.write');
+    if (!canIssue) {
+      this.requirePermission(user, 'learner.write', correlationId, 'BOOK_LOAN', 'ISSUE');
+    }
+    const book = this.state.libraryBooks.find(
+      (b) => b.id === body.bookId && b.tenantId === user.tenantId
+    );
+    if (!book) throw new DomainError(404, 'NOT_FOUND', 'Library title not found.');
+    if (book.availableCopies <= 0) {
+      throw new DomainError(409, 'VERSION_CONFLICT', `No available copies left for "${book.title}".`);
+    }
+    const learner = this.state.learners.find(
+      (l) => l.id === body.learnerId && l.tenantId === user.tenantId
+    );
+    if (!learner) throw new DomainError(404, 'NOT_FOUND', 'Learner not found.');
+    book.availableCopies -= 1;
+    const loan: BookLoan = {
+      id: `loan-${crypto.randomUUID().slice(0, 8)}`,
+      tenantId: user.tenantId,
+      bookId: book.id,
+      bookTitle: book.title,
+      isbn: book.isbn,
+      borrowerType: 'LEARNER',
+      borrowerId: learner.id,
+      borrowerName: `${learner.firstName} ${learner.lastName}`,
+      issuedDate: new Date().toISOString().slice(0, 10),
+      dueDate: body.dueDate || '2026-12-24',
+      status: 'BORROWED',
+      issuedBy: user.fullName,
+    };
+    this.state.bookLoans.unshift(loan);
+    return loan;
+  }
+
+  returnBookLoan(user: SyntheticUser, loanId: string, correlationId: string): BookLoan {
+    const canReturn =
+      this.hasPermission(user.role, 'learner.write') ||
+      this.hasPermission(user.role, 'attendance.write') ||
+      this.hasPermission(user.role, 'school.write');
+    if (!canReturn) {
+      this.requirePermission(user, 'learner.write', correlationId, 'BOOK_LOAN', 'RETURN');
+    }
+    const loan = this.state.bookLoans.find(
+      (l) => l.id === loanId && l.tenantId === user.tenantId
+    );
+    if (!loan) throw new DomainError(404, 'NOT_FOUND', 'Book loan record not found.');
+    if (loan.status === 'RETURNED') {
+      throw new DomainError(409, 'VERSION_CONFLICT', 'Book already marked returned.');
+    }
+    loan.status = 'RETURNED';
+    loan.returnedDate = new Date().toISOString().slice(0, 10);
+    const book = this.state.libraryBooks.find((b) => b.id === loan.bookId);
+    if (book && book.availableCopies < book.totalCopies) {
+      book.availableCopies += 1;
+    }
+    return loan;
+  }
+
+  allocateBoardingBed(
+    user: SyntheticUser,
+    body: {
+      dormitoryId: string;
+      learnerId: string;
+      bedNumber: string;
+    },
+    correlationId: string
+  ): BoardingAllocation {
+    this.requirePermission(user, 'learner.write', correlationId, 'BOARDING', 'ALLOCATE');
+    const dorm = this.state.hostelDormitories.find(
+      (d) => d.id === body.dormitoryId && d.tenantId === user.tenantId
+    );
+    if (!dorm) throw new DomainError(404, 'NOT_FOUND', 'Dormitory not found.');
+    if (dorm.occupiedBeds >= dorm.bedCapacity) {
+      throw new DomainError(409, 'VERSION_CONFLICT', `${dorm.name} is at full bed capacity.`);
+    }
+    const learner = this.state.learners.find(
+      (l) => l.id === body.learnerId && l.tenantId === user.tenantId
+    );
+    if (!learner) throw new DomainError(404, 'NOT_FOUND', 'Learner not found.');
+    const existing = this.state.boardingAllocations.find(
+      (a) =>
+        a.tenantId === user.tenantId &&
+        a.learnerId === learner.id &&
+        a.boardingStatus !== 'CHECKED_OUT'
+    );
+    if (existing) {
+      throw new DomainError(
+        409,
+        'VERSION_CONFLICT',
+        `${learner.firstName} ${learner.lastName} already holds bed ${existing.bedNumber} in ${existing.dormitoryName}.`
+      );
+    }
+    dorm.occupiedBeds += 1;
+    const alloc: BoardingAllocation = {
+      id: `brd-${crypto.randomUUID().slice(0, 8)}`,
+      tenantId: user.tenantId,
+      dormitoryId: dorm.id,
+      dormitoryName: dorm.name,
+      bedNumber: body.bedNumber.trim() || `BED-${dorm.occupiedBeds}`,
+      learnerId: learner.id,
+      learnerNumber: learner.learnerNumber,
+      learnerName: `${learner.firstName} ${learner.lastName}`,
+      className: learner.className,
+      boardingStatus: 'RESIDENT',
+    };
+    this.state.boardingAllocations.unshift(alloc);
+    return alloc;
+  }
+
+  recordBoardingExeat(
+    user: SyntheticUser,
+    allocationId: string,
+    body: {
+      boardingStatus: BoardingAllocation['boardingStatus'];
+      note?: string;
+      returnDate?: string;
+    },
+    correlationId: string
+  ): BoardingAllocation {
+    this.requirePermission(user, 'learner.write', correlationId, 'BOARDING_EXEAT', allocationId);
+    const alloc = this.state.boardingAllocations.find(
+      (a) => a.id === allocationId && a.tenantId === user.tenantId
+    );
+    if (!alloc) throw new DomainError(404, 'NOT_FOUND', 'Boarding allocation not found.');
+    const prevStatus = alloc.boardingStatus;
+    alloc.boardingStatus = body.boardingStatus;
+    if (body.note) alloc.lastExeatNote = body.note.trim();
+    if (body.returnDate) alloc.exeatReturnDate = body.returnDate;
+    if (prevStatus !== 'CHECKED_OUT' && body.boardingStatus === 'CHECKED_OUT') {
+      const dorm = this.state.hostelDormitories.find((d) => d.id === alloc.dormitoryId);
+      if (dorm && dorm.occupiedBeds > 0) dorm.occupiedBeds -= 1;
+    }
+    this.appendAudit({
+      tenantId: user.tenantId,
+      actorType: 'USER',
+      actorId: user.id,
+      actorRole: user.role,
+      action: 'BOARDING_STATUS_UPDATED',
+      entityType: 'BOARDING_ALLOCATION',
+      entityId: alloc.id,
+      correlationId,
+      reasonCode: 'HOSTEL_MOVEMENT_CONTROL',
+      beforeState: { status: prevStatus },
+      afterState: { status: alloc.boardingStatus },
+      sensitivityClass: 'CHILD_SENSITIVE',
+      summary: `Updated boarding movement for ${alloc.learnerNumber} to ${alloc.boardingStatus}.`,
+    });
+    return alloc;
+  }
+
+  createDisciplineRecord(
+    user: SyntheticUser,
+    body: {
+      learnerId: string;
+      category: DisciplineRecord['category'];
+      severity: DisciplineRecord['severity'];
+      description: string;
+      actionTaken: string;
+      guardianNotified: boolean;
+    },
+    correlationId: string
+  ): DisciplineRecord {
+    const canRecord =
+      this.hasPermission(user.role, 'attendance.write') ||
+      this.hasPermission(user.role, 'attendance.review') ||
+      this.hasPermission(user.role, 'learner.write');
+    if (!canRecord) {
+      this.requirePermission(user, 'attendance.review', correlationId, 'DISCIPLINE', 'CREATE');
+    }
+    const learner = this.state.learners.find(
+      (l) => l.id === body.learnerId && l.tenantId === user.tenantId
+    );
+    if (!learner) throw new DomainError(404, 'NOT_FOUND', 'Learner not found.');
+    const rec: DisciplineRecord = {
+      id: `dsc-${crypto.randomUUID().slice(0, 8)}`,
+      tenantId: user.tenantId,
+      learnerId: learner.id,
+      learnerNumber: learner.learnerNumber,
+      learnerName: `${learner.firstName} ${learner.lastName}`,
+      className: learner.className,
+      incidentDate: new Date().toISOString().slice(0, 10),
+      category: body.category || 'CONDUCT',
+      severity: body.severity || 'LOW',
+      description: body.description.trim(),
+      actionTaken: body.actionTaken.trim(),
+      status: 'OPEN',
+      recordedBy: user.fullName,
+      guardianNotified: Boolean(body.guardianNotified),
+    };
+    this.state.disciplineRecords.unshift(rec);
+    this.appendAudit({
+      tenantId: user.tenantId,
+      actorType: 'USER',
+      actorId: user.id,
+      actorRole: user.role,
+      action: 'DISCIPLINE_RECORD_CREATED',
+      entityType: 'DISCIPLINE_RECORD',
+      entityId: rec.id,
+      correlationId,
+      reasonCode: 'PASTORAL_SAFEGUARDING_LOG',
+      beforeState: {},
+      afterState: { severity: rec.severity, category: rec.category },
+      sensitivityClass: 'CHILD_SENSITIVE',
+      summary: `Logged ${rec.severity} pastoral/conduct case (${rec.category}) for ${rec.learnerNumber}.`,
+    });
+    return rec;
+  }
+
+  updateDisciplineStatus(
+    user: SyntheticUser,
+    recordId: string,
+    status: DisciplineRecord['status'],
+    correlationId: string
+  ): DisciplineRecord {
+    this.requirePermission(user, 'attendance.review', correlationId, 'DISCIPLINE', recordId);
+    const rec = this.state.disciplineRecords.find(
+      (d) => d.id === recordId && d.tenantId === user.tenantId
+    );
+    if (!rec) throw new DomainError(404, 'NOT_FOUND', 'Discipline record not found.');
+    rec.status = status;
+    return rec;
+  }
+
+  createClubSociety(
+    user: SyntheticUser,
+    body: {
+      name: string;
+      category: ClubSociety['category'];
+      patronName: string;
+      meetingSchedule: string;
+    },
+    correlationId: string
+  ): ClubSociety {
+    this.requirePermission(user, 'school.write', correlationId, 'CLUB_SOCIETY', 'CREATE');
+    const club: ClubSociety = {
+      id: `clb-${crypto.randomUUID().slice(0, 8)}`,
+      tenantId: user.tenantId,
+      name: body.name.trim(),
+      category: body.category || 'STEM',
+      patronName: body.patronName.trim() || user.fullName,
+      meetingSchedule: body.meetingSchedule.trim() || 'Fridays · 15:30 EAT',
+      memberLearnerIds: [],
+      memberCount: 0,
+    };
+    this.state.clubSocieties.unshift(club);
+    return club;
+  }
+
+  enrollLearnerInClub(
+    user: SyntheticUser,
+    clubId: string,
+    learnerId: string,
+    correlationId: string
+  ): ClubSociety {
+    const canWrite =
+      this.hasPermission(user.role, 'learner.write') ||
+      this.hasPermission(user.role, 'school.write') ||
+      this.hasPermission(user.role, 'exam.write');
+    if (!canWrite) {
+      this.requirePermission(user, 'learner.write', correlationId, 'CLUB_ENROLMENT', clubId);
+    }
+    const club = this.state.clubSocieties.find(
+      (c) => c.id === clubId && c.tenantId === user.tenantId
+    );
+    if (!club) throw new DomainError(404, 'NOT_FOUND', 'Club not found.');
+    const learner = this.state.learners.find(
+      (l) => l.id === learnerId && l.tenantId === user.tenantId
+    );
+    if (!learner) throw new DomainError(404, 'NOT_FOUND', 'Learner not found.');
+    if (!club.memberLearnerIds.includes(learner.id)) {
+      club.memberLearnerIds.push(learner.id);
+      club.memberCount = club.memberLearnerIds.length;
+    }
+    return club;
+  }
+
+  // Kenya Statutory Payroll (PAYE, NSSF, SHIF 2.75%, Affordable Housing Levy 1.5%)
+  getPayrollOverview(user: SyntheticUser, correlationId: string) {
+    const canRead =
+      this.hasPermission(user.role, 'hr.read') &&
+      (this.hasPermission(user.role, 'finance.prepare') ||
+        this.hasPermission(user.role, 'finance.approve') ||
+        this.hasPermission(user.role, 'hr.approve') ||
+        user.role === 'DPO_AUDITOR');
+    if (!canRead) {
+      this.requirePermission(user, 'finance.approve', correlationId, 'PAYROLL', 'READ');
+    }
+    return {
+      runs: this.state.payrollRuns.filter((r) => r.tenantId === user.tenantId),
+      staff: this.state.staff.filter((s) => s.tenantId === user.tenantId),
+    };
+  }
+
+  preparePayrollRun(
+    user: SyntheticUser,
+    body: { monthLabel: string },
+    correlationId: string
+  ): PayrollRun {
+    const canPrepare =
+      this.hasPermission(user.role, 'finance.prepare') ||
+      this.hasPermission(user.role, 'hr.write') ||
+      this.hasPermission(user.role, 'school.write');
+    if (!canPrepare) {
+      this.requirePermission(user, 'finance.prepare', correlationId, 'PAYROLL_RUN', 'PREPARE');
+    }
+    const staffList = this.state.staff.filter((s) => s.tenantId === user.tenantId);
+    let totalGross = 0;
+    let totalDed = 0;
+    let totalNet = 0;
+
+    const baseSalaryByDesignation = (designation: string): { basic: number; allow: number } => {
+      const d = designation.toLowerCase();
+      if (d.includes('bursar')) return { basic: 105000, allow: 20000 };
+      if (d.includes('senior') || d.includes('teacher')) return { basic: 85000, allow: 15000 };
+      if (d.includes('driver')) return { basic: 42000, allow: 8000 };
+      return { basic: 55000, allow: 10000 };
+    };
+
+    const computePaye = (taxableKes: number): number => {
+      let tax = 0;
+      let rem = taxableKes;
+      const b1 = Math.min(rem, 24000);
+      tax += b1 * 0.1;
+      rem -= b1;
+      if (rem > 0) {
+        const b2 = Math.min(rem, 8333);
+        tax += b2 * 0.25;
+        rem -= b2;
+      }
+      if (rem > 0) {
+        const b3 = Math.min(rem, 467667);
+        tax += b3 * 0.3;
+        rem -= b3;
+      }
+      if (rem > 0) {
+        tax += rem * 0.325;
+      }
+      return Math.max(0, Math.round((tax - 2400) * 100) / 100);
+    };
+
+    const payslips: PayrollPayslip[] = staffList.map((st) => {
+      const { basic, allow } = baseSalaryByDesignation(st.designation);
+      const gross = basic + allow;
+      const nssf = Math.min(2160, Math.round(gross * 0.06));
+      const shif = Math.round(gross * 0.0275 * 100) / 100;
+      const housingLevy = Math.round(gross * 0.015 * 100) / 100;
+      const taxable = Math.max(0, gross - nssf - shif - housingLevy);
+      const paye = computePaye(taxable);
+      const deductions = nssf + shif + housingLevy + paye;
+      const net = Math.max(0, Math.round((gross - deductions) * 100) / 100);
+
+      totalGross += gross;
+      totalDed += deductions;
+      totalNet += net;
+
+      return {
+        staffId: st.id,
+        staffNo: st.staffNo,
+        fullName: st.fullName,
+        designation: st.designation,
+        basicSalaryKes: basic.toFixed(2),
+        allowancesKes: allow.toFixed(2),
+        grossPayKes: gross.toFixed(2),
+        nssfKes: nssf.toFixed(2),
+        shifKes: shif.toFixed(2),
+        housingLevyKes: housingLevy.toFixed(2),
+        payeKes: paye.toFixed(2),
+        netPayKes: net.toFixed(2),
+      };
+    });
+
+    const run: PayrollRun = {
+      id: `pay-${crypto.randomUUID().slice(0, 8)}`,
+      tenantId: user.tenantId,
+      monthLabel: body.monthLabel.trim() || 'December 2026',
+      totalGrossKes: totalGross.toFixed(2),
+      totalDeductionsKes: totalDed.toFixed(2),
+      totalNetKes: totalNet.toFixed(2),
+      staffCount: payslips.length,
+      status: 'DRAFT',
+      preparedById: user.id,
+      preparedByName: `${user.fullName} (${user.roleLabel})`,
+      preparedAt: new Date().toISOString(),
+      payslips,
+    };
+    this.state.payrollRuns.unshift(run);
+    this.appendAudit({
+      tenantId: user.tenantId,
+      actorType: 'USER',
+      actorId: user.id,
+      actorRole: user.role,
+      action: 'PAYROLL_RUN_PREPARED',
+      entityType: 'PAYROLL_RUN',
+      entityId: run.id,
+      correlationId,
+      reasonCode: 'KENYA_STATUTORY_PAYROLL',
+      beforeState: {},
+      afterState: { monthLabel: run.monthLabel, totalNetKes: run.totalNetKes },
+      sensitivityClass: 'FINANCE_RESTRICTED',
+      summary: `Prepared Kenya statutory payroll run for ${run.monthLabel} (${run.staffCount} staff).`,
+    });
+    return run;
+  }
+
+  approvePayrollRun(user: SyntheticUser, runId: string, correlationId: string): PayrollRun {
+    const run = this.state.payrollRuns.find(
+      (r) => r.id === runId && r.tenantId === user.tenantId
+    );
+    if (!run) throw new DomainError(404, 'NOT_FOUND', 'Payroll run not found.');
+    if (run.preparedById === user.id) {
+      throw new DomainError(
+        403,
+        'APPROVAL_REQUIRED',
+        'Maker-checker policy blocks approving a payroll run you prepared (SEC-005).'
+      );
+    }
+    const canApprove =
+      this.hasPermission(user.role, 'finance.approve') ||
+      this.hasPermission(user.role, 'hr.approve');
+    if (!canApprove) {
+      this.requirePermission(user, 'finance.approve', correlationId, 'PAYROLL_RUN', runId);
+    }
+    run.status = 'APPROVED_PAID';
+    run.approvedByName = `${user.fullName} (${user.roleLabel})`;
+    run.approvedAt = new Date().toISOString();
+    this.appendAudit({
+      tenantId: user.tenantId,
+      actorType: 'USER',
+      actorId: user.id,
+      actorRole: user.role,
+      action: 'PAYROLL_RUN_APPROVED',
+      entityType: 'PAYROLL_RUN',
+      entityId: run.id,
+      correlationId,
+      reasonCode: 'DUAL_CONTROL_DISBURSEMENT',
+      beforeState: { status: 'DRAFT' },
+      afterState: { status: 'APPROVED_PAID', totalNetKes: run.totalNetKes },
+      sensitivityClass: 'FINANCE_RESTRICTED',
+      summary: `Approved statutory payroll ${run.monthLabel} (Net KES ${run.totalNetKes}).`,
+    });
+    return run;
+  }
+
+  // Admissions Bulk CSV Import & Student Clearance / Exiting
+  getAdmissionsAndClearance(user: SyntheticUser, correlationId: string) {
+    this.requirePermission(user, 'learner.read', correlationId, 'CLEARANCE', 'OVERVIEW');
+    const tId = user.tenantId;
+    return {
+      learners: this.listLearners(user, correlationId),
+      classes: this.state.classes.filter((c) => c.tenantId === tId),
+      clearances: this.state.clearanceRecords.filter((c) => c.tenantId === tId),
+    };
+  }
+
+  bulkImportLearners(
+    user: SyntheticUser,
+    body: { csvText: string; defaultClassId: string },
+    correlationId: string
+  ) {
+    this.requirePermission(user, 'learner.write', correlationId, 'LEARNER_BULK_IMPORT', 'CSV');
+    const cls = this.state.classes.find(
+      (c) => c.id === body.defaultClassId && c.tenantId === user.tenantId
+    );
+    if (!cls) throw new DomainError(404, 'NOT_FOUND', 'Target class not found.');
+    const lines = String(body.csvText || '')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length === 0) {
+      throw new DomainError(400, 'VALIDATION_FAILED', 'CSV input is empty.');
+    }
+    const created: Learner[] = [];
+    for (const line of lines) {
+      if (line.toLowerCase().startsWith('firstname,')) continue;
+      const [firstNameRaw, lastNameRaw, genderRaw, guardianNameRaw, evidenceRefRaw] = line
+        .split(',')
+        .map((s) => s.trim());
+      if (!firstNameRaw || !lastNameRaw) continue;
+      const lrn = this.createLearner(
+        user,
+        {
+          firstName: firstNameRaw,
+          lastName: lastNameRaw,
+          gender: genderRaw?.toUpperCase() === 'MALE' ? 'MALE' : 'FEMALE',
+          classId: cls.id,
+          guardianName: guardianNameRaw || 'Pending Guardian KYC',
+          guardianRelation: 'Parent',
+          evidenceRef: evidenceRefRaw || 'BULK-CSV-2026',
+        },
+        correlationId
+      );
+      created.push(lrn);
+    }
+    if (created.length === 0) {
+      throw new DomainError(
+        400,
+        'VALIDATION_FAILED',
+        'No valid learner rows parsed. Use: firstName,lastName,MALE|FEMALE,guardianName,evidenceRef'
+      );
+    }
+    return { importedCount: created.length, learners: created };
+  }
+
+  createClearanceRecord(
+    user: SyntheticUser,
+    body: {
+      learnerId: string;
+      exitType: ClearanceRecord['exitType'];
+      reason: string;
+    },
+    correlationId: string
+  ): ClearanceRecord {
+    this.requirePermission(user, 'learner.write', correlationId, 'LEARNER_CLEARANCE', body.learnerId);
+    const learner = this.state.learners.find(
+      (l) => l.id === body.learnerId && l.tenantId === user.tenantId
+    );
+    if (!learner) throw new DomainError(404, 'NOT_FOUND', 'Learner not found.');
+    const hasBalance = this.state.invoices.some(
+      (inv) =>
+        inv.tenantId === user.tenantId &&
+        inv.learnerId === learner.id &&
+        Number(inv.balanceAmount) > 0
+    );
+    const hasActiveBookLoan = this.state.bookLoans.some(
+      (b) =>
+        b.tenantId === user.tenantId &&
+        b.borrowerId === learner.id &&
+        b.status !== 'RETURNED'
+    );
+    const hasActiveBed = this.state.boardingAllocations.some(
+      (b) =>
+        b.tenantId === user.tenantId &&
+        b.learnerId === learner.id &&
+        b.boardingStatus !== 'CHECKED_OUT'
+    );
+    const rec: ClearanceRecord = {
+      id: `clr-${crypto.randomUUID().slice(0, 8)}`,
+      tenantId: user.tenantId,
+      learnerId: learner.id,
+      learnerNumber: learner.learnerNumber,
+      learnerName: `${learner.firstName} ${learner.lastName}`,
+      className: learner.className,
+      exitType: body.exitType || 'TRANSFER',
+      reason: body.reason.trim() || 'Parent-requested transfer clearance',
+      financeCleared: !hasBalance,
+      libraryCleared: !hasActiveBookLoan,
+      boardingCleared: !hasActiveBed,
+      storesCleared: true,
+      status: 'IN_PROGRESS',
+      requestedAt: new Date().toISOString(),
+    };
+    this.state.clearanceRecords.unshift(rec);
+    return rec;
+  }
+
+  updateClearanceSignoff(
+    user: SyntheticUser,
+    clearanceId: string,
+    department: 'financeCleared' | 'libraryCleared' | 'boardingCleared' | 'storesCleared',
+    correlationId: string
+  ): ClearanceRecord {
+    this.requirePermission(user, 'learner.write', correlationId, 'LEARNER_CLEARANCE', clearanceId);
+    const rec = this.state.clearanceRecords.find(
+      (c) => c.id === clearanceId && c.tenantId === user.tenantId
+    );
+    if (!rec) throw new DomainError(404, 'NOT_FOUND', 'Clearance record not found.');
+    rec[department] = true;
+    if (rec.financeCleared && rec.libraryCleared && rec.boardingCleared && rec.storesCleared) {
+      rec.status = 'CLEARED';
+      rec.completedAt = new Date().toISOString();
+      rec.certificateRef = `CERT-${rec.exitType.slice(0, 3)}-${rec.learnerNumber.slice(-4)}`;
+      const learner = this.state.learners.find((l) => l.id === rec.learnerId);
+      if (learner) {
+        learner.enrolmentStatus =
+          rec.exitType === 'GRADUATION'
+            ? 'COMPLETED'
+            : rec.exitType === 'WITHDRAWAL'
+              ? 'WITHDRAWN'
+              : 'TRANSFERRED';
+      }
+      this.appendAudit({
+        tenantId: user.tenantId,
+        actorType: 'USER',
+        actorId: user.id,
+        actorRole: user.role,
+        action: 'LEARNER_EXIT_CLEARED',
+        entityType: 'LEARNER_CLEARANCE',
+        entityId: rec.id,
+        correlationId,
+        reasonCode: 'ALL_DEPARTMENTS_CLEARED',
+        beforeState: { status: 'IN_PROGRESS' },
+        afterState: { status: 'CLEARED', certificateRef: rec.certificateRef },
+        sensitivityClass: 'CHILD_SENSITIVE',
+        summary: `Completed exit clearance (${rec.exitType}) for ${rec.learnerNumber} (${rec.certificateRef}).`,
+      });
+    }
+    return rec;
   }
 }
 

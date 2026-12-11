@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import {
+  BedDouble,
   Bot,
   Boxes,
   Briefcase,
+  CalendarClock,
   ChevronDown,
   ChevronRight,
   ChevronsDownUp,
@@ -25,7 +27,7 @@ import {
 } from 'lucide-react';
 import { ApiClientError, apiFetch, resolveApiUrl, setMemoryAuthToken } from './api/client';
 import { AccessVerificationView, type AccessTab } from './components/AccessVerificationView';
-import { CoDriverDrawer } from './components/CoDriverDrawer';
+import { CampusLifeView, type CampusLifeTab } from './components/CampusLifeView';
 import { CommsQueueView, type CommsQueueTab } from './components/CommsQueueView';
 import { DashboardView, type QuickTarget } from './components/DashboardView';
 import { ExaminationView, type ExamSubTab, type ResultsViewMode } from './components/ExaminationView';
@@ -40,12 +42,16 @@ import { ProcurementStoresView } from './components/ProcurementStoresView';
 import { ReportsHubView, type ReportTab } from './components/ReportsHubView';
 import { SocGrcView, type SocGrcTab } from './components/SocGrcView';
 import { SystemSettingsView } from './components/SystemSettingsView';
+import { TimetableLmsView, type TimetableLmsTab } from './components/TimetableLmsView';
+import { VirtualAssistantDrawer } from './components/VirtualAssistantDrawer';
 import type { AuthSession, PersonaOption, Tenant } from './types';
 
 type NavModule =
   | 'dashboard'
   | 'presence'
+  | 'timetable_lms'
   | 'exams'
+  | 'campus_life'
   | 'finance'
   | 'procurement'
   | 'hr_transport'
@@ -63,7 +69,9 @@ const CORE_NAV_ITEMS: Array<{
 }> = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'presence', label: 'Registration & Presence', icon: ClipboardCheck },
+  { id: 'timetable_lms', label: 'Timetable & Calendar', icon: CalendarClock },
   { id: 'exams', label: 'Examination', icon: FileSpreadsheet },
+  { id: 'campus_life', label: 'Campus Life & Welfare', icon: BedDouble },
   { id: 'finance', label: 'Finance & DSFC', icon: Landmark },
   { id: 'procurement', label: 'Procurement & Stores', icon: Boxes },
   { id: 'hr_transport', label: 'HR & Transport', icon: Briefcase },
@@ -89,7 +97,9 @@ type NavGroupId = 'operations' | 'admin';
 type NavActionTarget =
   | { nav: 'dashboard'; sectionId?: string }
   | { nav: 'presence'; tab: PresenceSubTab }
+  | { nav: 'timetable_lms'; tab: TimetableLmsTab }
   | { nav: 'exams'; tab: ExamSubTab; resultsMode?: ResultsViewMode }
+  | { nav: 'campus_life'; tab: CampusLifeTab }
   | { nav: 'finance'; tab: FinanceTab }
   | { nav: 'procurement'; sectionId?: string }
   | { nav: 'hr_transport'; tab: HrTransportTab }
@@ -136,7 +146,13 @@ const MODULE_SUBMENUS: Record<NavModule, ModuleMenuEntry[]> = {
     { id: 'pres-attendance', label: 'Class Registers', target: { nav: 'presence', tab: 'attendance' } },
     { id: 'pres-subjects', label: 'Subject Attendance', target: { nav: 'presence', tab: 'subjects' } },
     { id: 'pres-learners', label: 'Learners & Guardians', target: { nav: 'presence', tab: 'learners' } },
+    { id: 'pres-clearance', label: 'Bulk CSV & Clearance', target: { nav: 'presence', tab: 'clearance' } },
     { id: 'pres-schools', label: 'Schools & Streams', target: { nav: 'presence', tab: 'schools' } },
+  ],
+  timetable_lms: [
+    { id: 'tt-matrix', label: 'Master Timetable', target: { nav: 'timetable_lms', tab: 'timetable' } },
+    { id: 'tt-homework', label: 'Homework & LMS Notes', target: { nav: 'timetable_lms', tab: 'homework' } },
+    { id: 'tt-calendar', label: 'Calendar & Notice Board', target: { nav: 'timetable_lms', tab: 'calendar' } },
   ],
   exams: [
     { id: 'exam-matrix', label: 'Mark Entry Matrix', target: { nav: 'exams', tab: 'matrix' } },
@@ -155,6 +171,12 @@ const MODULE_SUBMENUS: Record<NavModule, ModuleMenuEntry[]> = {
       ],
     },
     { id: 'exam-progress', label: 'Progress & Performance', target: { nav: 'exams', tab: 'progress' } },
+  ],
+  campus_life: [
+    { id: 'cl-library', label: 'Library & Loans', target: { nav: 'campus_life', tab: 'library' } },
+    { id: 'cl-boarding', label: 'Hostel & Exeat', target: { nav: 'campus_life', tab: 'boarding' } },
+    { id: 'cl-discipline', label: 'Pastoral & Discipline', target: { nav: 'campus_life', tab: 'discipline' } },
+    { id: 'cl-clubs', label: 'Clubs & Societies', target: { nav: 'campus_life', tab: 'clubs' } },
   ],
   finance: [
     { id: 'fin-dsfc', label: 'Daily Close (DSFC)', target: { nav: 'finance', tab: 'dsfc' } },
@@ -177,6 +199,7 @@ const MODULE_SUBMENUS: Record<NavModule, ModuleMenuEntry[]> = {
   ],
   hr_transport: [
     { id: 'hr-staff', label: 'HR & Leave Approvals', target: { nav: 'hr_transport', tab: 'hr' } },
+    { id: 'hr-payroll', label: 'Kenya Statutory Payroll', target: { nav: 'hr_transport', tab: 'payroll' } },
     { id: 'hr-transport', label: 'Transport & Fleet Safety', target: { nav: 'hr_transport', tab: 'transport' } },
   ],
   comms_queue: [
@@ -187,6 +210,8 @@ const MODULE_SUBMENUS: Record<NavModule, ModuleMenuEntry[]> = {
     { id: 'par-summary', label: 'Dependants & Summary', target: { nav: 'parent_portal', sectionId: 'parent-summary' } },
     { id: 'par-finance', label: 'Invoices & Receipts', target: { nav: 'parent_portal', sectionId: 'parent-finance' } },
     { id: 'par-academics', label: 'Assessments & Attendance', target: { nav: 'parent_portal', sectionId: 'parent-academics' } },
+    { id: 'par-homework', label: 'Homework & Timetable', target: { nav: 'parent_portal', sectionId: 'parent-homework' } },
+    { id: 'par-notices', label: 'Notices & Welfare', target: { nav: 'parent_portal', sectionId: 'parent-notices' } },
     { id: 'par-queue', label: 'Campus Appointments', target: { nav: 'parent_portal', sectionId: 'parent-appointments' } },
   ],
   access: [
@@ -247,8 +272,10 @@ function buildBooleanMap<T extends string>(keys: readonly T[], value: boolean): 
 export default function App() {
   const [activeNav, setActiveNav] = useState<NavModule>('dashboard');
   const [presenceTab, setPresenceTab] = useState<PresenceSubTab>('attendance');
+  const [timetableTab, setTimetableTab] = useState<TimetableLmsTab>('timetable');
   const [examTab, setExamTab] = useState<ExamSubTab>('matrix');
   const [examResultsMode, setExamResultsMode] = useState<ResultsViewMode>('broad_sheet');
+  const [campusLifeTab, setCampusLifeTab] = useState<CampusLifeTab>('library');
   const [financeTab, setFinanceTab] = useState<FinanceTab>('dsfc');
   const [hrTransportTab, setHrTransportTab] = useState<HrTransportTab>('hr');
   const [commsQueueTab, setCommsQueueTab] = useState<CommsQueueTab>('comms');
@@ -273,7 +300,7 @@ export default function App() {
     buildBooleanMap(ALL_SUBGROUP_IDS, true)
   );
 
-  const [coDriverOpen, setCoDriverOpen] = useState(true);
+  const [assistantOpen, setAssistantOpen] = useState(true);
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [personas, setPersonas] = useState<PersonaOption[]>([]);
   const [authMode, setAuthMode] = useState<'DEMO' | 'OIDC' | null>(null);
@@ -295,12 +322,12 @@ export default function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Ctrl+Space toggles School Co-Driver Drawer
+  // Ctrl+Space toggles School Virtual Assistant Drawer
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (e.ctrlKey && e.code === 'Space') {
         e.preventDefault();
-        setCoDriverOpen((prev) => !prev);
+        setAssistantOpen((prev) => !prev);
       }
     }
     window.addEventListener('keydown', onKeyDown);
@@ -349,9 +376,15 @@ export default function App() {
       case 'presence':
         setPresenceTab(target.tab);
         break;
+      case 'timetable_lms':
+        setTimetableTab(target.tab);
+        break;
       case 'exams':
         setExamTab(target.tab);
         if (target.resultsMode) setExamResultsMode(target.resultsMode);
+        break;
+      case 'campus_life':
+        setCampusLifeTab(target.tab);
         break;
       case 'finance':
         setFinanceTab(target.tab);
@@ -387,9 +420,13 @@ export default function App() {
         return target.sectionId ? scrollTarget?.nav === target.nav && scrollTarget?.id === target.sectionId : false;
       case 'presence':
         return presenceTab === target.tab;
+      case 'timetable_lms':
+        return timetableTab === target.tab;
       case 'exams':
         if (examTab !== target.tab) return false;
         return target.resultsMode === undefined || examResultsMode === target.resultsMode;
+      case 'campus_life':
+        return campusLifeTab === target.tab;
       case 'finance':
         return financeTab === target.tab;
       case 'hr_transport':
@@ -411,6 +448,10 @@ export default function App() {
     setExpandedModules((prev) => ({ ...prev, [target.nav]: true }));
     if (target.nav === 'presence' && target.presenceTab) {
       setPresenceTab(target.presenceTab);
+    } else if (target.nav === 'timetable_lms' && target.subTab) {
+      setTimetableTab(target.subTab);
+    } else if (target.nav === 'campus_life' && target.subTab) {
+      setCampusLifeTab(target.subTab);
     } else if (target.nav === 'finance' && target.financeTab) {
       setFinanceTab(target.financeTab);
     } else if (target.nav === 'hr_transport' && target.subTab) {
@@ -903,16 +944,16 @@ export default function App() {
 
           <div className="flex items-center gap-2.5 shrink-0">
             <button
-              onClick={() => setCoDriverOpen((v) => !v)}
+              onClick={() => setAssistantOpen((v) => !v)}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                coDriverOpen
+                assistantOpen
                   ? 'border-slate-900 bg-slate-900 text-white'
                   : 'border-slate-300 text-slate-700 hover:bg-slate-50'
               }`}
-              title="Toggle School Co-Driver (Ctrl+Space)"
+              title="Toggle School Virtual Assistant (Ctrl+Space)"
             >
               <Bot className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Co-Driver</span>
+              <span className="hidden sm:inline">Virtual Assistant</span>
             </button>
             {authMode === 'OIDC' ? (
               <>
@@ -975,9 +1016,9 @@ export default function App() {
             {activeNav === 'dashboard' && (
               <DashboardView
                 session={session}
-                coDriverOpen={coDriverOpen}
+                assistantOpen={assistantOpen}
                 scrollSection={scrollTarget?.nav === 'dashboard' ? scrollTarget : null}
-                onToggleCoDriver={() => setCoDriverOpen((v) => !v)}
+                onToggleAssistant={() => setAssistantOpen((v) => !v)}
                 onNavigate={handleQuickNavigate}
               />
             )}
@@ -988,11 +1029,25 @@ export default function App() {
                 onNotify={notify}
               />
             )}
+            {activeNav === 'timetable_lms' && (
+              <TimetableLmsView
+                session={session}
+                initialTab={timetableTab}
+                onNotify={notify}
+              />
+            )}
             {activeNav === 'exams' && (
               <ExaminationView
                 session={session}
                 initialTab={examTab}
                 initialResultsMode={examResultsMode}
+                onNotify={notify}
+              />
+            )}
+            {activeNav === 'campus_life' && (
+              <CampusLifeView
+                session={session}
+                initialTab={campusLifeTab}
                 onNotify={notify}
               />
             )}
@@ -1062,24 +1117,24 @@ export default function App() {
           </main>
         </div>
 
-        {/* Floating Quick Launcher when Co-Driver Drawer is Closed */}
-        {!coDriverOpen && (
+        {/* Floating Quick Launcher when Virtual Assistant Drawer is Closed */}
+        {!assistantOpen && (
           <button
-            onClick={() => setCoDriverOpen(true)}
+            onClick={() => setAssistantOpen(true)}
             className="fixed bottom-5 right-5 z-30 inline-flex items-center gap-2 px-4 py-2.5 bg-slate-900 text-white text-xs font-medium rounded-md shadow-lg border border-slate-700 hover:bg-slate-800 transition-colors"
           >
             <Bot className="w-4 h-4 text-amber-400" />
-            <span>School Co-Driver</span>
+            <span>School Virtual Assistant</span>
             <span className="font-mono text-[10px] text-slate-400">Ctrl+Space</span>
           </button>
         )}
       </div>
 
-      {/* Collapsible Right-Side School Co-Driver Drawer */}
-      <CoDriverDrawer
+      {/* Collapsible Right-Side School Virtual Assistant Drawer */}
+      <VirtualAssistantDrawer
         session={session}
-        open={coDriverOpen}
-        onClose={() => setCoDriverOpen(false)}
+        open={assistantOpen}
+        onClose={() => setAssistantOpen(false)}
       />
 
       {/* Synthetic OIDC Tenant & Persona Switcher Modal */}

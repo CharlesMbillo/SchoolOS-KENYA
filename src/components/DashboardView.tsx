@@ -22,12 +22,14 @@ import { ApiClientError, apiFetch, formatKes, formatUtcTime } from '../api/clien
 import type { AuthSession, DashboardSummary } from '../types';
 
 export type QuickTarget =
-  | { nav: 'presence'; presenceTab?: 'attendance' | 'learners' | 'schools' }
+  | { nav: 'presence'; presenceTab?: 'attendance' | 'learners' | 'schools' | 'clearance' }
+  | { nav: 'timetable_lms'; subTab?: 'timetable' | 'homework' | 'calendar' }
+  | { nav: 'campus_life'; subTab?: 'library' | 'boarding' | 'discipline' | 'clubs' }
   | { nav: 'exams' }
   | { nav: 'finance'; financeTab?: 'dsfc' | 'receipts' | 'webhooks' | 'ledger' }
   | { nav: 'procurement' }
   | { nav: 'parent_portal' }
-  | { nav: 'hr_transport'; subTab?: 'hr' | 'transport' }
+  | { nav: 'hr_transport'; subTab?: 'hr' | 'payroll' | 'transport' }
   | { nav: 'comms_queue'; subTab?: 'comms' | 'queue' }
   | { nav: 'access' }
   | { nav: 'settings' }
@@ -46,17 +48,17 @@ export type QuickTarget =
 
 interface DashboardViewProps {
   session: AuthSession;
-  coDriverOpen: boolean;
+  assistantOpen: boolean;
   scrollSection?: { id: string; seq: number } | null;
-  onToggleCoDriver: () => void;
+  onToggleAssistant: () => void;
   onNavigate: (target: QuickTarget) => void;
 }
 
 export function DashboardView({
   session,
-  coDriverOpen,
+  assistantOpen,
   scrollSection,
-  onToggleCoDriver,
+  onToggleAssistant,
   onNavigate,
 }: DashboardViewProps) {
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
@@ -129,14 +131,14 @@ export function DashboardView({
         </div>
 
         <button
-          onClick={onToggleCoDriver}
+          onClick={onToggleAssistant}
           className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-medium bg-white text-slate-900 rounded-md hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
         >
           <Bot className="w-4 h-4" />
           <span>
-            {coDriverOpen
-              ? 'Hide Co-Driver (Ctrl+Space)'
-              : 'Open Co-Driver (Ctrl+Space)'}
+            {assistantOpen
+              ? 'Hide Virtual Assistant (Ctrl+Space)'
+              : 'Open Virtual Assistant (Ctrl+Space)'}
           </span>
         </button>
       </section>
