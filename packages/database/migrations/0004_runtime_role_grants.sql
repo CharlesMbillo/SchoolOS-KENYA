@@ -14,7 +14,7 @@ $$;
 -- CREATE ROLE above establishes these attributes for a new role. Do not ALTER ROLE
 -- here: PostgreSQL reserves changes to the SUPERUSER attribute for a superuser.
 -- Fail closed if a pre-existing role does not satisfy the runtime-role boundary.
-DO $
+DO $$
 BEGIN
   IF EXISTS (
     SELECT 1
@@ -25,7 +25,7 @@ BEGIN
     RAISE EXCEPTION 'schoolos_app must remain NOLOGIN, NOSUPERUSER, NOCREATEDB, NOCREATEROLE and NOBYPASSRLS';
   END IF;
 END;
-$;
+$$;
 -- CONNECT must be granted by the deployment provisioner for the actual database name.
 GRANT USAGE ON SCHEMA platform, finance, payments, attendance TO schoolos_app;
 GRANT SELECT ON platform.tenants TO schoolos_app;
