@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowRight,
+  BedDouble,
   Bot,
   Boxes,
   Building2,
@@ -12,6 +13,7 @@ import {
   Landmark,
   MessageSquare,
   Receipt,
+  RefreshCw,
   Send,
   ShieldCheck,
   UserPlus,
@@ -64,26 +66,32 @@ export function DashboardView({
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+
+  const loadSummary = useCallback(async (isRefresh = false) => {
+    if (isRefresh) setRefreshing(true);
+    else setLoading(true);
+    setErrorMsg(null);
+    try {
+      const res = await apiFetch<DashboardSummary>('/api/v1/dashboard/summary');
+      setSummary(res);
+      setLastUpdated(new Date());
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiClientError
+          ? `${err.apiError.code}: ${err.apiError.message}`
+          : 'Unable to load dashboard summary.'
+      );
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [session.user.id, session.tenant.id]);
 
   useEffect(() => {
-    async function load() {
-      setLoading(true);
-      setErrorMsg(null);
-      try {
-        const res = await apiFetch<DashboardSummary>('/api/v1/dashboard/summary');
-        setSummary(res);
-      } catch (err) {
-        setErrorMsg(
-          err instanceof ApiClientError
-            ? `${err.apiError.code}: ${err.apiError.message}`
-            : 'Unable to load dashboard summary.'
-        );
-      } finally {
-        setLoading(false);
-      }
-    }
-    void load();
-  }, [session.user.id, session.tenant.id]);
+    void loadSummary();
+  }, [loadSummary]);
 
   useEffect(() => {
     if (!scrollSection || loading) return;
@@ -93,6 +101,19 @@ export function DashboardView({
   }, [scrollSection, loading]);
 
   const activeTerm = summary?.activeSchool?.activeTerm;
+  const localHour = Number(new Intl.DateTimeFormat('en-GB', {
+    hour: '2-digit',
+    hourCycle: 'h23',
+    timeZone: session.tenant.timezone,
+  }).format(new Date()));
+  const greeting = localHour < 12 ? 'Good morning' : localHour < 17 ? 'Good afternoon' : 'Good evening';
+  const lastUpdatedLabel = lastUpdated
+    ? new Intl.DateTimeFormat('en-KE', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: session.tenant.timezone,
+      }).format(lastUpdated)
+    : null;
   const totalGender =
     summary?.genderBreakdown
       ? summary.genderBreakdown.male + summary.genderBreakdown.female
@@ -115,11 +136,11 @@ export function DashboardView({
             {summary?.activeSchool?.name ?? session.tenant.name} ·{' '}
             {activeTerm
               ? `${activeTerm.academicYear} / ${activeTerm.termName}`
-              : '2026 / Term 3'}{' '}
+              : 'Academic term not configured'}{' '}
             · {session.tenant.timezone}
           </div>
           <h1 className="text-2xl lg:text-3xl font-semibold tracking-tight text-white">
-            Good afternoon, {session.tenant.name}
+            {greeting}, {session.tenant.name}
           </h1>
           <div className="text-xs text-slate-300 flex flex-wrap items-center gap-x-2 gap-y-1">
             <span>Active Role: {session.user.roleLabel}</span>
@@ -130,7 +151,19 @@ export function DashboardView({
           </div>
         </div>
 
-        <button
+        <div className="flex flex-col items-end gap-2">
+          <button
+            type="button"
+            onClick={() => void loadSummary(true)}
+            disabled={loading || refreshing}
+            className="inline-flex items-center gap-2 px-3 py-2 text-xs font-medium border border-slate-600 text-white rounded-md hover:bg-slate-800 disabled:opacity-60 disabled:cursor-not-allowed"
+            aria-label="Refresh dashboard metrics"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            {refreshing ? 'Refreshing…' : 'Refresh metrics'}
+          </button>
+          {lastUpdatedLabel && <span className="text-[11px] text-slate-400">Updated {lastUpdatedLabel}</span>}
+          <button
           onClick={onToggleAssistant}
           className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-medium bg-white text-slate-900 rounded-md hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
         >
@@ -140,10 +173,11 @@ export function DashboardView({
               ? 'Hide Virtual Assistant (Ctrl+Space)'
               : 'Open Virtual Assistant (Ctrl+Space)'}
           </span>
-        </button>
+          </button>
+        </div>
       </section>
 
-      {/* Start Here — 7 Workflow Quick Actions */}
+      {/* Start Here — workflow quick actions */}
       <section id="dash-start-here" className="bg-white border border-slate-200 rounded-lg p-5 space-y-4 scroll-mt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -193,6 +227,12 @@ export function DashboardView({
               target: { nav: 'comms_queue', subTab: 'comms' } as QuickTarget,
             },
             {
+              label: 'Boarding & Exeat',
+              sub: 'Boarding allocation and exeat design',
+              icon: BedDouble,
+              target: { nav: 'campus_life', subTab: 'boarding' } as QuickTarget,
+            },
+            {
               label: 'School Setup',
               sub: 'Academic term & DSFC rules',
               icon: Building2,
@@ -226,12 +266,21 @@ export function DashboardView({
 
       {loading ? (
         <div className="h-48 bg-white border border-slate-200 rounded-lg animate-pulse" />
-      ) : errorMsg || !summary ? (
-        <div className="bg-white border border-red-200 rounded-lg p-5 text-xs text-red-700">
-          {errorMsg || 'Dashboard metrics unavailable.'}
+      ) : !summary ? (
+        <div className="bg-white border border-red-200 rounded-lg p-5 text-xs text-red-700 space-y-3" role="alert">
+          <p>{errorMsg || 'Dashboard metrics unavailable.'}</p>
+          <button type="button" onClick={() => void loadSummary()} className="inline-flex items-center gap-2 rounded-md bg-slate-900 px-3 py-2 text-white hover:bg-slate-700">
+            <RefreshCw className="w-3.5 h-3.5" /> Retry loading dashboard
+          </button>
         </div>
       ) : (
         <>
+          {errorMsg && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900" role="status">
+              <span>Showing the last successfully loaded metrics. Refresh failed: {errorMsg}</span>
+              <button type="button" onClick={() => void loadSummary(true)} className="font-semibold underline underline-offset-2">Retry</button>
+            </div>
+          )}
           {/* Top 4 Executive KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white border border-slate-200 rounded-lg p-4">
@@ -501,6 +550,8 @@ export function DashboardView({
               <div className="p-5 text-xs text-slate-500">
                 Payment receipts are restricted for {session.user.roleLabel}.
               </div>
+            ) : summary.recentPayments.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">No fee payments are available for this reporting scope.</div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
@@ -630,6 +681,13 @@ export function DashboardView({
                   meta: 'Strict SEC-001 child scope',
                   icon: UsersRound,
                   target: { nav: 'parent_portal' } as QuickTarget,
+                },
+                {
+                  title: 'Boarding & Exeat',
+                  desc: 'Boarding allocation; controlled exeat workflow is not yet operational',
+                  meta: 'Prototype / specification stage',
+                  icon: BedDouble,
+                  target: { nav: 'campus_life', subTab: 'boarding' } as QuickTarget,
                 },
               ].map((mod) => {
                 const Icon = mod.icon;
