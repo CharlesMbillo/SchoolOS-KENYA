@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
+  BedDouble,
   Bot,
   Boxes,
   Building2,
@@ -12,6 +14,7 @@ import {
   Landmark,
   MessageSquare,
   Receipt,
+  RefreshCw,
   Send,
   ShieldCheck,
   UserPlus,
@@ -20,6 +23,38 @@ import {
 } from 'lucide-react';
 import { ApiClientError, apiFetch, formatKes, formatUtcTime } from '../api/client';
 import type { AuthSession, DashboardSummary } from '../types';
+
+function getTenantGreeting(timeZone: string): string {
+  try {
+    const hourStr = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hour: 'numeric',
+      hour12: false,
+    }).format(new Date());
+    const hour = Number.parseInt(hourStr, 10) % 24;
+    if (hour >= 5 && hour < 12) return 'Good morning';
+    if (hour >= 12 && hour < 17) return 'Good afternoon';
+    return 'Good evening';
+  } catch {
+    return 'Welcome back';
+  }
+}
+
+function formatTenantUpdatedTime(iso: string, timeZone: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-KE', {
+      timeZone,
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).format(new Date(iso));
+  } catch {
+    return formatUtcTime(iso);
+  }
+}
 
 export type QuickTarget =
   | { nav: 'presence'; presenceTab?: 'attendance' | 'learners' | 'schools' | 'clearance' }
@@ -64,27 +99,47 @@ export function DashboardView({
 }: DashboardViewProps) {
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
+  const activeScopeRef = useRef('');
 
-  useEffect(() => {
-    async function load() {
-      setLoading(true);
+  const loadSummary = useCallback(
+    async (mode: 'initial' | 'refresh') => {
+      const scopeKey = `${session.user.id}:${session.tenant.id}`;
+      activeScopeRef.current = scopeKey;
+      if (mode === 'initial') {
+        setLoading(true);
+        setSummary(null);
+      } else {
+        setRefreshing(true);
+      }
       setErrorMsg(null);
       try {
         const res = await apiFetch<DashboardSummary>('/api/v1/dashboard/summary');
+        if (activeScopeRef.current !== scopeKey) return;
         setSummary(res);
+        setLastUpdatedAt(new Date().toISOString());
       } catch (err) {
+        if (activeScopeRef.current !== scopeKey) return;
         setErrorMsg(
           err instanceof ApiClientError
             ? `${err.apiError.code}: ${err.apiError.message}`
             : 'Unable to load dashboard summary.'
         );
       } finally {
-        setLoading(false);
+        if (activeScopeRef.current === scopeKey) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
-    }
-    void load();
-  }, [session.user.id, session.tenant.id]);
+    },
+    [session.user.id, session.tenant.id]
+  );
+
+  useEffect(() => {
+    void loadSummary('initial');
+  }, [loadSummary]);
 
   useEffect(() => {
     if (!scrollSection || loading) return;
@@ -94,6 +149,7 @@ export function DashboardView({
   }, [scrollSection, loading]);
 
   const activeTerm = summary?.activeSchool?.activeTerm;
+  const greeting = getTenantGreeting(session.tenant.timezone);
   const totalGender =
     summary?.genderBreakdown
       ? summary.genderBreakdown.male + summary.genderBreakdown.female
@@ -116,35 +172,54 @@ export function DashboardView({
             {summary?.activeSchool?.name ?? session.tenant.name} ·{' '}
             {activeTerm
               ? `${activeTerm.academicYear} / ${activeTerm.termName}`
-              : '2026 / Term 3'}{' '}
+              : 'Active term not configured'}{' '}
             · {session.tenant.timezone}
           </div>
           <h1 className="text-2xl lg:text-3xl font-semibold tracking-tight text-white">
-            Good afternoon, {session.tenant.name}
+            {greeting}, {session.tenant.name}
           </h1>
           <div className="text-xs text-slate-300 flex flex-wrap items-center gap-x-2 gap-y-1">
             <span>Active Role: {session.user.roleLabel}</span>
             <span aria-hidden="true">·</span>
             <span>Single-Role Segregation (SEC-005)</span>
             <span aria-hidden="true">·</span>
-            <span>Synthetic Data Policy</span>
+            <span>
+              {lastUpdatedAt
+                ? `Updated ${formatTenantUpdatedTime(lastUpdatedAt, session.tenant.timezone)} (${session.tenant.timezone})`
+                : loading
+                  ? 'Loading live metrics...'
+                  : 'Sync pending'}
+            </span>
           </div>
         </div>
 
-        <button
-          onClick={onToggleAssistant}
-          className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-medium bg-white text-slate-900 rounded-md hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
-        >
-          <Bot className="w-4 h-4" />
-          <span>
-            {assistantOpen
-              ? 'Hide Virtual Assistant (Ctrl+Space)'
-              : 'Open Virtual Assistant (Ctrl+Space)'}
-          </span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => void loadSummary(summary ? 'refresh' : 'initial')}
+            disabled={loading || refreshing}
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 text-xs font-medium border border-slate-700 bg-slate-800 text-slate-100 rounded-md hover:bg-slate-700 disabled:opacity-60 transition-colors whitespace-nowrap"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading || refreshing ? 'animate-spin' : ''}`} />
+            <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleAssistant}
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-medium bg-white text-slate-900 rounded-md hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
+          >
+            <Bot className="w-4 h-4" />
+            <span>
+              {assistantOpen
+                ? 'Hide Virtual Assistant (Ctrl+Space)'
+                : 'Open Virtual Assistant (Ctrl+Space)'}
+            </span>
+          </button>
+        </div>
       </section>
 
-      {/* Start Here — 7 Workflow Quick Actions */}
+      {/* Start Here — 8 Workflow Quick Actions */}
       <section id="dash-start-here" className="bg-white border border-slate-200 rounded-lg p-5 space-y-4 scroll-mt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -200,9 +275,9 @@ export function DashboardView({
               target: { nav: 'settings' } as QuickTarget,
             },
             {
-              label: 'Exeat & Gate Control',
-              sub: 'Approvals, QR passes & overdue',
-              icon: ShieldCheck,
+              label: 'Boarding & Exeat',
+              sub: 'Interactive preview · Approvals & QR gate',
+              icon: BedDouble,
               target: { nav: 'exeat', subTab: 'overview' } as QuickTarget,
             },
           ].map((item) => {
@@ -231,11 +306,49 @@ export function DashboardView({
         </div>
       </section>
 
-      {loading ? (
-        <div className="h-48 bg-white border border-slate-200 rounded-lg animate-pulse" />
-      ) : errorMsg || !summary ? (
-        <div className="bg-white border border-red-200 rounded-lg p-5 text-xs text-red-700">
-          {errorMsg || 'Dashboard metrics unavailable.'}
+      {errorMsg && summary && (
+        <div
+          role="alert"
+          className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+            <span>
+              Refresh failed ({errorMsg}). Showing last successful metrics
+              {lastUpdatedAt
+                ? ` from ${formatTenantUpdatedTime(lastUpdatedAt, session.tenant.timezone)}.`
+                : '.'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadSummary('refresh')}
+            disabled={refreshing}
+            className="px-3 py-1.5 text-xs font-medium bg-amber-900 text-white rounded-md hover:bg-amber-800 disabled:opacity-60 whitespace-nowrap"
+          >
+            {refreshing ? 'Retrying...' : 'Retry Refresh'}
+          </button>
+        </div>
+      )}
+
+      {loading && !summary ? (
+        <div className="bg-white border border-slate-200 rounded-lg p-8 flex items-center justify-center gap-3 text-xs text-slate-500">
+          <RefreshCw className="w-4 h-4 animate-spin text-slate-600" />
+          <span>Loading SchoolOS operational summary...</span>
+        </div>
+      ) : !summary ? (
+        <div className="bg-white border border-red-200 rounded-lg p-5 flex flex-wrap items-center justify-between gap-4 text-xs text-red-800">
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+            <span>{errorMsg || 'Dashboard metrics unavailable.'}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadSummary('initial')}
+            className="px-3.5 py-2 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800 whitespace-nowrap"
+          >
+            Retry Connection
+          </button>
         </div>
       ) : (
         <>
@@ -508,6 +621,19 @@ export function DashboardView({
               <div className="p-5 text-xs text-slate-500">
                 Payment receipts are restricted for {session.user.roleLabel}.
               </div>
+            ) : summary.recentPayments.length === 0 ? (
+              <div className="p-6 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
+                <span>No recent fee payments recorded for {session.tenant.name} yet.</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onNavigate({ nav: 'finance', financeTab: 'receipts' })
+                  }
+                  className="px-3 py-1.5 font-medium border border-slate-300 text-slate-700 rounded-md hover:bg-slate-50 whitespace-nowrap"
+                >
+                  Open Receipts &amp; Suspense
+                </button>
+              </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
@@ -557,7 +683,7 @@ export function DashboardView({
             )}
           </section>
 
-          {/* System Modules Directory (8 Cards) */}
+          {/* System Modules Directory (9 Cards) */}
           <section id="dash-modules" className="bg-white border border-slate-200 rounded-lg p-5 space-y-4 scroll-mt-4">
             <div>
               <h3 className="text-sm font-semibold text-slate-900">
@@ -568,7 +694,7 @@ export function DashboardView({
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {[
                 {
                   title: 'Registration',
@@ -630,6 +756,13 @@ export function DashboardView({
                   meta: 'Purpose-gated messaging',
                   icon: MessageSquare,
                   target: { nav: 'comms_queue', subTab: 'comms' } as QuickTarget,
+                },
+                {
+                  title: 'Boarding & Exeat',
+                  desc: 'Student Welfare · Exeat approvals, guardian confirmation & QR gate console',
+                  meta: 'Interactive preview · Draft SQL 0006',
+                  icon: BedDouble,
+                  target: { nav: 'exeat', subTab: 'overview' } as QuickTarget,
                 },
                 {
                   title: 'Parent Portal',
