@@ -30,6 +30,7 @@ import type { AccessTab } from './components/AccessVerificationView';
 import type { CampusLifeTab } from './components/CampusLifeView';
 import type { CommsQueueTab } from './components/CommsQueueView';
 import { DashboardView, type QuickTarget } from './components/DashboardView';
+import type { ExeatTab } from './components/ExeatManagementView';
 import type { ExamSubTab, ResultsViewMode } from './components/ExaminationView';
 import type { FinanceTab } from './components/FinanceDsfcView';
 import type { HrTransportTab } from './components/HrTransportView';
@@ -58,6 +59,11 @@ const CommsQueueView = lazy(() =>
 const ExaminationView = lazy(() =>
   import('./components/ExaminationView').then((m) => ({
     default: m.ExaminationView,
+  }))
+);
+const ExeatManagementView = lazy(() =>
+  import('./components/ExeatManagementView').then((m) => ({
+    default: m.ExeatManagementView,
   }))
 );
 const FinanceDsfcView = lazy(() =>
@@ -112,6 +118,7 @@ type NavModule =
   | 'timetable_lms'
   | 'exams'
   | 'campus_life'
+  | 'exeat'
   | 'finance'
   | 'procurement'
   | 'hr_transport'
@@ -131,7 +138,7 @@ const CORE_NAV_ITEMS: Array<{
   { id: 'presence', label: 'Registration & Presence', icon: ClipboardCheck },
   { id: 'timetable_lms', label: 'Timetable & Calendar', icon: CalendarClock },
   { id: 'exams', label: 'Examination', icon: FileSpreadsheet },
-  { id: 'campus_life', label: 'Campus Life & Welfare', icon: BedDouble },
+  { id: 'campus_life', label: 'Student Welfare', icon: BedDouble },
   { id: 'finance', label: 'Finance & DSFC', icon: Landmark },
   { id: 'procurement', label: 'Procurement & Stores', icon: Boxes },
   { id: 'hr_transport', label: 'HR & Transport', icon: Briefcase },
@@ -151,6 +158,7 @@ const ADMIN_NAV_ITEMS: Array<{
 ];
 
 const ALL_NAV_ITEMS = [...CORE_NAV_ITEMS, ...ADMIN_NAV_ITEMS];
+const ALL_MODULE_KEYS: NavModule[] = [...ALL_NAV_ITEMS.map((item) => item.id), 'exeat'];
 
 type NavGroupId = 'operations' | 'admin';
 
@@ -160,6 +168,7 @@ type NavActionTarget =
   | { nav: 'timetable_lms'; tab: TimetableLmsTab }
   | { nav: 'exams'; tab: ExamSubTab; resultsMode?: ResultsViewMode }
   | { nav: 'campus_life'; tab: CampusLifeTab }
+  | { nav: 'exeat'; tab: ExeatTab }
   | { nav: 'finance'; tab: FinanceTab }
   | { nav: 'procurement'; sectionId?: string }
   | { nav: 'hr_transport'; tab: HrTransportTab }
@@ -233,11 +242,23 @@ const MODULE_SUBMENUS: Record<NavModule, ModuleMenuEntry[]> = {
     { id: 'exam-progress', label: 'Progress & Performance', target: { nav: 'exams', tab: 'progress' } },
   ],
   campus_life: [
+    {
+      id: 'campus_life:boarding',
+      label: 'Boarding Management',
+      children: [
+        { id: 'cl-exeat-overview', label: 'Exeat Management', target: { nav: 'exeat', tab: 'overview' } },
+        { id: 'cl-exeat-requests', label: 'Requests & Approvals', target: { nav: 'exeat', tab: 'requests' } },
+        { id: 'cl-exeat-guardian', label: 'Guardian Verification', target: { nav: 'exeat', tab: 'guardian' } },
+        { id: 'cl-exeat-gate', label: 'Gate Officer Console (QR)', target: { nav: 'exeat', tab: 'gate' } },
+        { id: 'cl-exeat-overdue', label: 'Overdue Monitoring', target: { nav: 'exeat', tab: 'overdue' } },
+        { id: 'cl-boarding', label: 'Hostel Beds & Dormitories', target: { nav: 'campus_life', tab: 'boarding' } },
+      ],
+    },
     { id: 'cl-library', label: 'Library & Loans', target: { nav: 'campus_life', tab: 'library' } },
-    { id: 'cl-boarding', label: 'Hostel & Exeat', target: { nav: 'campus_life', tab: 'boarding' } },
     { id: 'cl-discipline', label: 'Pastoral & Discipline', target: { nav: 'campus_life', tab: 'discipline' } },
     { id: 'cl-clubs', label: 'Clubs & Societies', target: { nav: 'campus_life', tab: 'clubs' } },
   ],
+  exeat: [],
   finance: [
     { id: 'fin-dsfc', label: 'Daily Close (DSFC)', target: { nav: 'finance', tab: 'dsfc' } },
     { id: 'fin-receipts', label: 'Receipts & Suspense', target: { nav: 'finance', tab: 'receipts' } },
@@ -336,6 +357,7 @@ export default function App() {
   const [examTab, setExamTab] = useState<ExamSubTab>('matrix');
   const [examResultsMode, setExamResultsMode] = useState<ResultsViewMode>('broad_sheet');
   const [campusLifeTab, setCampusLifeTab] = useState<CampusLifeTab>('library');
+  const [exeatTab, setExeatTab] = useState<ExeatTab>('overview');
   const [financeTab, setFinanceTab] = useState<FinanceTab>('dsfc');
   const [hrTransportTab, setHrTransportTab] = useState<HrTransportTab>('hr');
   const [commsQueueTab, setCommsQueueTab] = useState<CommsQueueTab>('comms');
@@ -353,7 +375,8 @@ export default function App() {
     admin: true,
   });
   const [expandedModules, setExpandedModules] = useState<Record<NavModule, boolean>>(() => ({
-    ...buildBooleanMap(ALL_NAV_ITEMS.map((item) => item.id), false),
+    ...buildBooleanMap(ALL_MODULE_KEYS, false),
+    campus_life: true,
     exams: true,
   }));
   const [expandedSubgroups, setExpandedSubgroups] = useState<Record<string, boolean>>(() =>
@@ -402,7 +425,7 @@ export default function App() {
   function toggleAllMenus() {
     const nextExpanded = !hasAnyExpanded;
     setExpandedGroups({ operations: nextExpanded, admin: nextExpanded });
-    setExpandedModules(buildBooleanMap(ALL_NAV_ITEMS.map((item) => item.id), nextExpanded));
+    setExpandedModules(buildBooleanMap(ALL_MODULE_KEYS, nextExpanded));
     setExpandedSubgroups(buildBooleanMap(ALL_SUBGROUP_IDS, nextExpanded));
   }
 
@@ -446,6 +469,9 @@ export default function App() {
       case 'campus_life':
         setCampusLifeTab(target.tab);
         break;
+      case 'exeat':
+        setExeatTab(target.tab);
+        break;
       case 'finance':
         setFinanceTab(target.tab);
         break;
@@ -466,7 +492,10 @@ export default function App() {
         break;
     }
     setActiveNav(target.nav);
-    setExpandedModules((prev) => ({ ...prev, [target.nav]: true }));
+    setExpandedModules((prev) => ({
+      ...prev,
+      [target.nav === 'exeat' ? 'campus_life' : target.nav]: true,
+    }));
     if (closeMobile) setMobileNavOpen(false);
   }
 
@@ -487,6 +516,8 @@ export default function App() {
         return target.resultsMode === undefined || examResultsMode === target.resultsMode;
       case 'campus_life':
         return campusLifeTab === target.tab;
+      case 'exeat':
+        return exeatTab === target.tab;
       case 'finance':
         return financeTab === target.tab;
       case 'hr_transport':
@@ -505,13 +536,18 @@ export default function App() {
   function handleQuickNavigate(target: QuickTarget) {
     setScrollTarget(null);
     setActiveNav(target.nav);
-    setExpandedModules((prev) => ({ ...prev, [target.nav]: true }));
+    setExpandedModules((prev) => ({
+      ...prev,
+      [target.nav === 'exeat' ? 'campus_life' : target.nav]: true,
+    }));
     if (target.nav === 'presence' && target.presenceTab) {
       setPresenceTab(target.presenceTab);
     } else if (target.nav === 'timetable_lms' && target.subTab) {
       setTimetableTab(target.subTab);
     } else if (target.nav === 'campus_life' && target.subTab) {
       setCampusLifeTab(target.subTab);
+    } else if (target.nav === 'exeat') {
+      setExeatTab(target.subTab ?? 'overview');
     } else if (target.nav === 'finance' && target.financeTab) {
       setFinanceTab(target.financeTab);
     } else if (target.nav === 'hr_transport' && target.subTab) {
@@ -758,7 +794,11 @@ export default function App() {
     );
   }
 
-  const activeNavMeta = ALL_NAV_ITEMS.find((n) => n.id === activeNav)!;
+  const activeNavMeta = ALL_NAV_ITEMS.find((n) => n.id === activeNav);
+  const activeNavLabel =
+    activeNav === 'exeat'
+      ? 'Student Welfare / Boarding Management / Exeat Management'
+      : activeNavMeta?.label ?? 'Dashboard';
 
   function renderMenuLeaf(leaf: ModuleMenuLeaf, closeMobile: boolean) {
     const subActive = isMenuTargetActive(leaf.target);
@@ -807,7 +847,8 @@ export default function App() {
           <div className="space-y-1">
             {items.map((item) => {
               const Icon = item.icon;
-              const isActive = activeNav === item.id;
+              const isActive =
+                activeNav === item.id || (item.id === 'campus_life' && activeNav === 'exeat');
               const isModuleExpanded = expandedModules[item.id];
               const submenus = MODULE_SUBMENUS[item.id];
               return (
@@ -997,7 +1038,7 @@ export default function App() {
               <span>{session.tenant.name}</span>
               <span className="mx-2 text-slate-300">/</span>
               <span className="font-semibold text-slate-900">
-                {activeNavMeta.label}
+                {activeNavLabel}
               </span>
             </div>
           </div>
@@ -1115,6 +1156,17 @@ export default function App() {
                 <CampusLifeView
                   session={session}
                   initialTab={campusLifeTab}
+                  onNotify={notify}
+                  onOpenExeat={() => {
+                    setExeatTab('overview');
+                    setActiveNav('exeat');
+                  }}
+                />
+              )}
+              {activeNav === 'exeat' && (
+                <ExeatManagementView
+                  session={session}
+                  initialTab={exeatTab}
                   onNotify={notify}
                 />
               )}

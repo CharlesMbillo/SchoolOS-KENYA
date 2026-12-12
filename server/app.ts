@@ -2211,5 +2211,239 @@ export function createApiApp(): express.Express {
     }
   );
 
+  // Student Welfare -> Boarding Management -> Exeat Management (Bounded Module)
+  app.get('/api/v1/exeat/overview', requireAuth as express.RequestHandler, (req, res) => {
+    const authedReq = req as AuthedRequest;
+    try {
+      res.json(store.getExeatOverview(authedReq.authUser!, authedReq.correlationId));
+    } catch (err) {
+      sendDomainError(res, err, authedReq.correlationId);
+    }
+  });
+
+  app.post('/api/v1/exeat/requests', requireAuth as express.RequestHandler, (req, res) => {
+    const authedReq = req as AuthedRequest;
+    try {
+      res.status(201).json(
+        store.createExeatRequest(authedReq.authUser!, req.body, authedReq.correlationId)
+      );
+    } catch (err) {
+      sendDomainError(res, err, authedReq.correlationId);
+    }
+  });
+
+  app.patch('/api/v1/exeat/requests/:id', requireAuth as express.RequestHandler, (req, res) => {
+    const authedReq = req as AuthedRequest;
+    try {
+      res.json(
+        store.updateExeatSchedule(
+          authedReq.authUser!,
+          String(req.params.id),
+          req.body,
+          authedReq.correlationId
+        )
+      );
+    } catch (err) {
+      sendDomainError(res, err, authedReq.correlationId);
+    }
+  });
+
+  app.post(
+    '/api/v1/exeat/requests/:id/steps/:stepOrder/decision',
+    requireAuth as express.RequestHandler,
+    (req, res) => {
+      const authedReq = req as AuthedRequest;
+      try {
+        res.json(
+          store.decideExeatApprovalStep(
+            authedReq.authUser!,
+            String(req.params.id),
+            Number(req.params.stepOrder),
+            req.body,
+            authedReq.correlationId
+          )
+        );
+      } catch (err) {
+        sendDomainError(res, err, authedReq.correlationId);
+      }
+    }
+  );
+
+  app.post(
+    '/api/v1/exeat/requests/:id/guardian-ack',
+    requireAuth as express.RequestHandler,
+    (req, res) => {
+      const authedReq = req as AuthedRequest;
+      try {
+        res.json(
+          store.confirmExeatByGuardian(
+            authedReq.authUser!,
+            String(req.params.id),
+            req.body,
+            authedReq.correlationId
+          )
+        );
+      } catch (err) {
+        sendDomainError(res, err, authedReq.correlationId);
+      }
+    }
+  );
+
+  app.post(
+    '/api/v1/exeat/requests/:id/revoke',
+    requireAuth as express.RequestHandler,
+    (req, res) => {
+      const authedReq = req as AuthedRequest;
+      try {
+        res.json(
+          store.revokeExeatBeforeDeparture(
+            authedReq.authUser!,
+            String(req.params.id),
+            req.body || {},
+            authedReq.correlationId
+          )
+        );
+      } catch (err) {
+        sendDomainError(res, err, authedReq.correlationId);
+      }
+    }
+  );
+
+  app.post('/api/v1/exeat/gate/verify', requireAuth as express.RequestHandler, (req, res) => {
+    const authedReq = req as AuthedRequest;
+    try {
+      res.json(store.verifyGatePass(authedReq.authUser!, req.body, authedReq.correlationId));
+    } catch (err) {
+      sendDomainError(res, err, authedReq.correlationId);
+    }
+  });
+
+  app.post('/api/v1/exeat/gate/checkout', requireAuth as express.RequestHandler, (req, res) => {
+    const authedReq = req as AuthedRequest;
+    try {
+      const idempotencyKey =
+        req.header('idempotency-key') || (req.body?.idempotencyKey as string) || '';
+      const result = store.checkoutAtGate(
+        authedReq.authUser!,
+        { ...req.body, idempotencyKey },
+        authedReq.correlationId
+      );
+      if (result.idempotentReplay) {
+        res.setHeader('X-Idempotent-Replay', 'true');
+        res.status(200).json(result);
+        return;
+      }
+      res.status(201).json(result);
+    } catch (err) {
+      sendDomainError(res, err, authedReq.correlationId);
+    }
+  });
+
+  app.post('/api/v1/exeat/gate/checkin', requireAuth as express.RequestHandler, (req, res) => {
+    const authedReq = req as AuthedRequest;
+    try {
+      const idempotencyKey =
+        req.header('idempotency-key') || (req.body?.idempotencyKey as string) || '';
+      res.status(201).json(
+        store.checkinAtGate(
+          authedReq.authUser!,
+          { ...req.body, idempotencyKey },
+          authedReq.correlationId
+        )
+      );
+    } catch (err) {
+      sendDomainError(res, err, authedReq.correlationId);
+    }
+  });
+
+  app.post(
+    '/api/v1/exeat/requests/:id/return-correction',
+    requireAuth as express.RequestHandler,
+    (req, res) => {
+      const authedReq = req as AuthedRequest;
+      try {
+        res.status(201).json(
+          store.recordDualControlReturnCorrection(
+            authedReq.authUser!,
+            String(req.params.id),
+            req.body,
+            authedReq.correlationId
+          )
+        );
+      } catch (err) {
+        sendDomainError(res, err, authedReq.correlationId);
+      }
+    }
+  );
+
+  app.post('/api/v1/exeat/emergency-release', requireAuth as express.RequestHandler, (req, res) => {
+    const authedReq = req as AuthedRequest;
+    try {
+      res.status(201).json(
+        store.createEmergencyRelease(authedReq.authUser!, req.body, authedReq.correlationId)
+      );
+    } catch (err) {
+      sendDomainError(res, err, authedReq.correlationId);
+    }
+  });
+
+  app.post(
+    '/api/v1/exeat/emergency-release/:id/review',
+    requireAuth as express.RequestHandler,
+    (req, res) => {
+      const authedReq = req as AuthedRequest;
+      try {
+        res.json(
+          store.reviewEmergencyRelease(
+            authedReq.authUser!,
+            String(req.params.id),
+            authedReq.correlationId
+          )
+        );
+      } catch (err) {
+        sendDomainError(res, err, authedReq.correlationId);
+      }
+    }
+  );
+
+  app.post(
+    '/api/v1/exeat/escalations/:id/acknowledge',
+    requireAuth as express.RequestHandler,
+    (req, res) => {
+      const authedReq = req as AuthedRequest;
+      try {
+        res.json(
+          store.acknowledgeOverdueEscalation(
+            authedReq.authUser!,
+            String(req.params.id),
+            authedReq.correlationId
+          )
+        );
+      } catch (err) {
+        sendDomainError(res, err, authedReq.correlationId);
+      }
+    }
+  );
+
+  app.post(
+    '/api/v1/exeat/escalations/:id/resolve',
+    requireAuth as express.RequestHandler,
+    (req, res) => {
+      const authedReq = req as AuthedRequest;
+      try {
+        res.json(
+          store.resolveOverdueEscalation(
+            authedReq.authUser!,
+            String(req.params.id),
+            req.body || {},
+            authedReq.correlationId
+          )
+        );
+      } catch (err) {
+        sendDomainError(res, err, authedReq.correlationId);
+      }
+    }
+  );
+
   return app;
 }

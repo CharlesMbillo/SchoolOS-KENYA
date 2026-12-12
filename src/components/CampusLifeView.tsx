@@ -24,6 +24,7 @@ interface CampusLifeViewProps {
   session: AuthSession;
   initialTab?: CampusLifeTab;
   onNotify: (msg: string, tone?: 'info' | 'error') => void;
+  onOpenExeat?: () => void;
 }
 
 interface CampusLifeOverviewPayload {
@@ -41,6 +42,7 @@ export function CampusLifeView({
   session,
   initialTab = 'library',
   onNotify,
+  onOpenExeat,
 }: CampusLifeViewProps) {
   const [tab, setTab] = useState<CampusLifeTab>(initialTab);
   const [data, setData] = useState<CampusLifeOverviewPayload | null>(null);
@@ -553,7 +555,30 @@ export function CampusLifeView({
 
       {/* TAB 2: HOSTEL & BOARDING */}
       {tab === 'boarding' && (
-        <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+        <div className="space-y-6">
+          {onOpenExeat && (
+            <section className="bg-slate-900 text-white rounded-lg p-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-1 max-w-2xl">
+                <div className="text-xs font-mono text-slate-400">
+                  Student Welfare → Boarding Management → Exeat Management
+                </div>
+                <div className="text-sm font-semibold text-white">
+                  Controlled Movement, Guardian Verification &amp; Gate Officer QR Console
+                </div>
+                <p className="text-xs text-slate-300">
+                  Use the dedicated Exeat Management workflow for multi-stage approvals, SMS vs guardian confirmation tracking, SHA-256 QR gate check-out/check-in, and overdue monitoring.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenExeat}
+                className="px-4 py-2 text-xs font-medium bg-white text-slate-900 rounded-md hover:bg-slate-100 whitespace-nowrap shrink-0"
+              >
+                Open Exeat Management →
+              </button>
+            </section>
+          )}
+          <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
           <div className="xl:col-span-2 space-y-6">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {data.hostelDormitories.map((d) => (
@@ -683,6 +708,7 @@ export function CampusLifeView({
               </button>
             </form>
           </section>
+          </div>
         </div>
       )}
 

@@ -25,6 +25,7 @@ export type QuickTarget =
   | { nav: 'presence'; presenceTab?: 'attendance' | 'learners' | 'schools' | 'clearance' }
   | { nav: 'timetable_lms'; subTab?: 'timetable' | 'homework' | 'calendar' }
   | { nav: 'campus_life'; subTab?: 'library' | 'boarding' | 'discipline' | 'clubs' }
+  | { nav: 'exeat'; subTab?: 'overview' | 'requests' | 'guardian' | 'gate' | 'overdue' }
   | { nav: 'exams' }
   | { nav: 'finance'; financeTab?: 'dsfc' | 'receipts' | 'webhooks' | 'ledger' }
   | { nav: 'procurement' }
@@ -197,6 +198,12 @@ export function DashboardView({
               sub: 'Academic term & DSFC rules',
               icon: Building2,
               target: { nav: 'settings' } as QuickTarget,
+            },
+            {
+              label: 'Exeat & Gate Control',
+              sub: 'Approvals, QR passes & overdue',
+              icon: ShieldCheck,
+              target: { nav: 'exeat', subTab: 'overview' } as QuickTarget,
             },
           ].map((item) => {
             const Icon = item.icon;

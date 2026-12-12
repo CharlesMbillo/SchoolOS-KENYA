@@ -1215,3 +1215,208 @@ export interface ClearanceRecord {
   completedAt?: string;
 }
 
+export type ExeatCategory =
+  | 'MEDICAL'
+  | 'WEEKEND_HOME_VISIT'
+  | 'OFFICIAL_ASSIGNMENT'
+  | 'EMERGENCY';
+
+export type ExeatAuthorizationStatus =
+  | 'DRAFT'
+  | 'SUBMITTED'
+  | 'PENDING_APPROVAL'
+  | 'PENDING_GUARDIAN_CONFIRMATION'
+  | 'APPROVED'
+  | 'EMERGENCY_AUTHORIZED'
+  | 'REJECTED'
+  | 'CANCELLED'
+  | 'EXPIRED'
+  | 'REVOKED_BEFORE_DEPARTURE';
+
+export type ExeatMovementStatus = 'NOT_DEPARTED' | 'CHECKED_OUT' | 'RETURNED';
+
+export interface ExeatPolicyRule {
+  id: string;
+  category: ExeatCategory;
+  categoryLabel: string;
+  policyVersion: number;
+  approvalRoute: Array<{ roleCode: string; roleLabel: string }>;
+  requireDistinctApprovers: boolean;
+  guardianConfirmationRequired: boolean;
+  collectorVerificationRequired: boolean;
+  passValidityMinutes: number;
+  overdueGraceMinutes: number;
+}
+
+export interface ExeatApprovalStep {
+  id: string;
+  stepOrder: number;
+  requestVersion: number;
+  requiredRoleCode: string;
+  requiredRoleLabel: string;
+  requesterUserId: string;
+  approverUserId?: string;
+  approverName?: string;
+  decision: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUPERSEDED' | 'SKIPPED';
+  decisionNote?: string;
+  decidedAt?: string;
+}
+
+export interface ExeatNotificationLog {
+  id: string;
+  requestVersion: number;
+  channel: 'SMS' | 'WHATSAPP' | 'EMAIL';
+  purposeCode: 'TRANSPORT_SAFETY' | 'BOARDING_EXEAT';
+  consentVerified: boolean;
+  deliveryStatus: 'QUEUED' | 'SENT' | 'DELIVERED' | 'SUPPRESSED_NO_CONSENT' | 'FAILED';
+  providerMessageRef?: string;
+  deliveryReceiptAt?: string;
+  payloadSummary: string;
+}
+
+export interface ExeatGuardianAck {
+  id: string;
+  requestVersion: number;
+  guardianId: string;
+  guardianName: string;
+  custodyAuthorityStatus: 'VERIFIED' | 'PENDING_VERIFICATION' | 'REVOKED';
+  verificationChannel: string;
+  decision: 'CONFIRMED' | 'DECLINED';
+  collectorConfirmed: boolean;
+  acknowledgedAt: string;
+}
+
+export interface ExeatGatePass {
+  id: string;
+  requestVersion: number;
+  passReference: string;
+  opaqueQrToken: string;
+  tokenHash: string;
+  status: 'ACTIVE' | 'REDEEMED' | 'REVOKED' | 'EXPIRED' | 'SUPERSEDED';
+  validFrom: string;
+  validUntil: string;
+  issuedByName: string;
+  issuedAt: string;
+  redeemedAt?: string;
+  redeemedByName?: string;
+  revokedAt?: string;
+}
+
+export interface ExeatMovementEvent {
+  id: string;
+  eventType:
+    | 'STUDENT_CHECKED_OUT'
+    | 'STUDENT_RETURNED'
+    | 'RETURN_CORRECTION'
+    | 'OUTAGE_CHECKOUT_RECONCILED';
+  captureMode:
+    | 'QR_GATE'
+    | 'MANUAL_PASS_REF'
+    | 'DUAL_CONTROL_CORRECTION'
+    | 'OUTAGE_PAPER_RECONCILIATION';
+  idempotencyKey: string;
+  recordedById: string;
+  recordedByName: string;
+  secondaryAuthorizerId?: string;
+  secondaryAuthorizerName?: string;
+  collectorVerified: boolean;
+  collectorVerificationNote?: string;
+  supersedesEventId?: string;
+  evidenceRef?: string;
+  occurredAt: string;
+}
+
+export interface ExeatOverdueEscalation {
+  id: string;
+  exeatRequestId: string;
+  referenceCode: string;
+  learnerName: string;
+  className: string;
+  dormitoryName: string;
+  expectedReturnAt: string;
+  assignedOfficerName: string;
+  escalationLevel: number;
+  status: 'OPEN' | 'ACKNOWLEDGED' | 'ESCALATED' | 'RESOLVED';
+  detectedAt: string;
+  acknowledgedAt?: string;
+  acknowledgedByName?: string;
+  resolvedAt?: string;
+  resolvedByName?: string;
+  resolutionNote?: string;
+}
+
+export interface ExeatRequestItem {
+  id: string;
+  referenceCode: string;
+  learnerId: string;
+  learnerNumber: string;
+  learnerName: string;
+  className: string;
+  dormitoryName: string;
+  bedNumber: string;
+  requesterUserId: string;
+  requesterName: string;
+  category: ExeatCategory;
+  requestVersion: number;
+  destinationSummary: string;
+  expectedDepartureAt: string;
+  departureWindowEndAt: string;
+  expectedReturnAt: string;
+  guardianConfirmationRequired: boolean;
+  collectorVerificationRequired: boolean;
+  authorizedCollectorName?: string;
+  authorizedCollectorRelationship?: string;
+  authorizedCollectorIdLast4?: string;
+  authorizationStatus: ExeatAuthorizationStatus;
+  movementStatus: ExeatMovementStatus;
+  isOverdue: boolean;
+  sensitiveReasonNote?: string;
+  sensitiveReasonRestricted?: boolean;
+  isEmergency: boolean;
+  emergencyReasonCode?: string;
+  emergencyOfficerId?: string;
+  emergencyOfficerName?: string;
+  emergencyReviewStatus: 'NOT_APPLICABLE' | 'PENDING_REVIEW' | 'REVIEWED';
+  emergencyReviewedByName?: string;
+  checkedOutAt?: string;
+  returnedAt?: string;
+  revokedAt?: string;
+  revokedReason?: string;
+  approvalSteps: ExeatApprovalStep[];
+  notifications: ExeatNotificationLog[];
+  guardianAcknowledgements: ExeatGuardianAck[];
+  gatePasses: ExeatGatePass[];
+  movementEvents: ExeatMovementEvent[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ExeatOverviewPayload {
+  metrics: {
+    currentlyOut: number;
+    dueBackToday: number;
+    overdue: number;
+    pendingApprovals: number;
+    pendingGuardianConfirmation: number;
+    emergencyPendingReview: number;
+  };
+  policies: ExeatPolicyRule[];
+  requests: ExeatRequestItem[];
+  escalations: ExeatOverdueEscalation[];
+  reconciliation: Array<{
+    learnerId: string;
+    learnerNumber: string;
+    learnerName: string;
+    className: string;
+    dormitoryName: string;
+    bedNumber: string;
+    accountabilityStatus: 'RESIDENT' | 'ON_APPROVED_EXEAT' | 'CHECKED_OUT' | 'EMERGENCY_OUT';
+    isOverdue: boolean;
+    activeExeatRef?: string;
+    expectedReturnAt?: string;
+  }>;
+  learners: Learner[];
+  staff: StaffRecord[];
+}
+
+

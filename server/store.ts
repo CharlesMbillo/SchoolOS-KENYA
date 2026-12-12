@@ -58,6 +58,10 @@ import type {
   PayrollPayslip,
   PayrollRun,
   ClearanceRecord,
+  ExeatCategory,
+  ExeatPolicyRule,
+  ExeatRequestRecord,
+  ExeatOverdueEscalation,
 } from './types.ts';
 
 export type ApiErrorCode =
@@ -4999,6 +5003,1324 @@ class SchoolOsStore {
       });
     }
     return rec;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Student Welfare -> Boarding Management -> Exeat Management (Bounded Module)
+  // ---------------------------------------------------------------------------
+  private hashExeatToken(rawToken: string): string {
+    return crypto.createHash('sha256').update(rawToken.trim(), 'utf8').digest('hex');
+  }
+
+  private computeIsExeatOverdue(req: ExeatRequestRecord): boolean {
+    if (req.movementStatus !== 'CHECKED_OUT' || req.returnedAt) return false;
+    return Date.now() > Date.parse(req.expectedReturnAt);
+  }
+
+  private issueActiveGatePassForRequest(req: ExeatRequestRecord, issuerName: string): void {
+    for (const p of req.gatePasses) {
+      if (p.status === 'ACTIVE') p.status = 'SUPERSEDED';
+    }
+    const rawToken = `EXPASS-${req.referenceCode.slice(-6)}-${crypto
+      .randomBytes(6)
+      .toString('hex')
+      .toUpperCase()}`;
+    const now = new Date();
+    const validFrom = new Date(
+      Math.min(now.getTime(), Date.parse(req.expectedDepartureAt) - 3_600_000)
+    ).toISOString();
+    const validUntil = new Date(
+      Math.max(Date.parse(req.departureWindowEndAt), now.getTime() + 3_600_000)
+    ).toISOString();
+
+    req.gatePasses.unshift({
+      id: `ex-pass-${crypto.randomUUID().slice(0, 8)}`,
+      requestVersion: req.requestVersion,
+      passReference: `PASS-${req.referenceCode}-V${req.requestVersion}`,
+      opaqueQrToken: rawToken,
+      tokenHash: this.hashExeatToken(rawToken),
+      status: 'ACTIVE',
+      validFrom,
+      validUntil,
+      issuedByName: issuerName,
+      issuedAt: now.toISOString(),
+    });
+  }
+
+  private sanitizeExeatForViewer(
+    req: ExeatRequestRecord,
+    viewerRole: RoleCode
+  ): ExeatRequestRecord & { isOverdue: boolean; sensitiveReasonRestricted?: boolean } {
+    const canViewSensitiveMedical =
+      viewerRole === 'PRINCIPAL' ||
+      viewerRole === 'SCHOOL_ADMIN' ||
+      viewerRole === 'TEACHER' ||
+      viewerRole === 'SERVICE_DESK' ||
+      viewerRole === 'DPO_AUDITOR';
+    const isOverdue = this.computeIsExeatOverdue(req);
+    const hasSensitive = Boolean(req.sensitiveReasonNote);
+    return {
+      ...req,
+      isOverdue,
+      sensitiveReasonNote: canViewSensitiveMedical ? req.sensitiveReasonNote : undefined,
+      sensitiveReasonRestricted: hasSensitive && !canViewSensitiveMedical,
+    };
+  }
+
+  getExeatOverview(user: SyntheticUser, _correlationId: string) {
+    const policies = this.state.exeatPolicies.filter((p) => p.tenantId === user.tenantId);
+    const rawRequests = this.state.exeatRequests.filter((r) => r.tenantId === user.tenantId);
+    const filteredRequests =
+      user.role === 'PARENT'
+        ? rawRequests.filter((r) => user.linkedLearnerIds?.includes(r.learnerId))
+        : rawRequests;
+
+    // Ensure any newly overdue CHECKED_OUT exeat opens a tracked escalation
+    for (const req of rawRequests) {
+      if (this.computeIsExeatOverdue(req)) {
+        const hasOpen = this.state.exeatOverdueEscalations.some(
+          (e) => e.tenantId === user.tenantId && e.exeatRequestId === req.id && e.status !== 'RESOLVED'
+        );
+        if (!hasOpen) {
+          this.state.exeatOverdueEscalations.unshift({
+            id: `ex-esc-${crypto.randomUUID().slice(0, 8)}`,
+            tenantId: user.tenantId,
+            exeatRequestId: req.id,
+            referenceCode: req.referenceCode,
+            learnerName: req.learnerName,
+            className: req.className,
+            dormitoryName: req.dormitoryName,
+            expectedReturnAt: req.expectedReturnAt,
+            assignedOfficerName: 'Boarding Master on Duty',
+            escalationLevel: 1,
+            status: 'OPEN',
+            detectedAt: new Date().toISOString(),
+          });
+        }
+      }
+    }
+
+    const requests = filteredRequests.map((r) => this.sanitizeExeatForViewer(r, user.role));
+    const todayKey = new Date().toISOString().slice(0, 10);
+
+    const metrics = {
+      currentlyOut: rawRequests.filter((r) => r.movementStatus === 'CHECKED_OUT').length,
+      dueBackToday: rawRequests.filter(
+        (r) =>
+          r.movementStatus === 'CHECKED_OUT' &&
+          r.expectedReturnAt.slice(0, 10) === todayKey
+      ).length,
+      overdue: rawRequests.filter((r) => this.computeIsExeatOverdue(r)).length,
+      pendingApprovals: rawRequests.filter((r) => r.authorizationStatus === 'PENDING_APPROVAL')
+        .length,
+      pendingGuardianConfirmation: rawRequests.filter(
+        (r) => r.authorizationStatus === 'PENDING_GUARDIAN_CONFIRMATION'
+      ).length,
+      emergencyPendingReview: rawRequests.filter(
+        (r) => r.isEmergency && r.emergencyReviewStatus === 'PENDING_REVIEW'
+      ).length,
+    };
+
+    const escalations = this.state.exeatOverdueEscalations.filter((e) => {
+      if (e.tenantId !== user.tenantId) return false;
+      if (user.role === 'PARENT') {
+        const req = rawRequests.find((r) => r.id === e.exeatRequestId);
+        return req ? Boolean(user.linkedLearnerIds?.includes(req.learnerId)) : false;
+      }
+      return true;
+    });
+
+    const boarders = this.state.boardingAllocations.filter((b) => b.tenantId === user.tenantId);
+    const reconciliation = boarders.map((b) => {
+      const activeReq = rawRequests.find(
+        (r) =>
+          r.learnerId === b.learnerId &&
+          (r.movementStatus === 'CHECKED_OUT' ||
+            (r.movementStatus === 'NOT_DEPARTED' &&
+              (r.authorizationStatus === 'APPROVED' ||
+                r.authorizationStatus === 'EMERGENCY_AUTHORIZED')))
+      );
+      let accountabilityStatus: 'RESIDENT' | 'ON_APPROVED_EXEAT' | 'CHECKED_OUT' | 'EMERGENCY_OUT' =
+        'RESIDENT';
+      if (activeReq?.movementStatus === 'CHECKED_OUT') {
+        accountabilityStatus = activeReq.isEmergency ? 'EMERGENCY_OUT' : 'CHECKED_OUT';
+      } else if (activeReq) {
+        accountabilityStatus = 'ON_APPROVED_EXEAT';
+      }
+      return {
+        learnerId: b.learnerId,
+        learnerNumber: b.learnerNumber,
+        learnerName: b.learnerName,
+        className: b.className,
+        dormitoryName: b.dormitoryName,
+        bedNumber: b.bedNumber,
+        accountabilityStatus,
+        isOverdue: activeReq ? this.computeIsExeatOverdue(activeReq) : false,
+        activeExeatRef: activeReq?.referenceCode,
+        expectedReturnAt: activeReq?.expectedReturnAt,
+      };
+    });
+
+    const learners = this.state.learners.filter((l) => {
+      if (l.tenantId !== user.tenantId) return false;
+      if (user.role === 'PARENT') return Boolean(user.linkedLearnerIds?.includes(l.id));
+      return true;
+    });
+
+    return {
+      metrics,
+      policies,
+      requests,
+      escalations,
+      reconciliation,
+      learners,
+      staff: this.state.staff.filter((s) => s.tenantId === user.tenantId),
+    };
+  }
+
+  createExeatRequest(
+    user: SyntheticUser,
+    body: {
+      learnerId: string;
+      category: ExeatCategory;
+      destinationSummary: string;
+      expectedDepartureAt: string;
+      departureWindowEndAt?: string;
+      expectedReturnAt: string;
+      authorizedCollectorName?: string;
+      authorizedCollectorRelationship?: string;
+      authorizedCollectorIdLast4?: string;
+      sensitiveReasonNote?: string;
+      submitImmediately?: boolean;
+    },
+    correlationId: string
+  ) {
+    if (user.role === 'PARENT') {
+      if (!user.linkedLearnerIds?.includes(body.learnerId)) {
+        throw new DomainError(
+          403,
+          'FORBIDDEN',
+          'Guardians can only prepare exeat requests for verified linked learners.'
+        );
+      }
+    } else if (
+      user.role !== 'PRINCIPAL' &&
+      user.role !== 'SCHOOL_ADMIN' &&
+      user.role !== 'TEACHER' &&
+      user.role !== 'SERVICE_DESK'
+    ) {
+      throw new DomainError(403, 'FORBIDDEN', 'Role not authorized to initiate exeat requests.');
+    }
+
+    const learner = this.state.learners.find(
+      (l) => l.id === body.learnerId && l.tenantId === user.tenantId
+    );
+    if (!learner) throw new DomainError(404, 'NOT_FOUND', 'Learner not found.');
+    if (learner.enrolmentStatus !== 'ACTIVE') {
+      throw new DomainError(
+        400,
+        'VALIDATION_FAILED',
+        `Cannot open exeat for learner with enrolment status ${learner.enrolmentStatus}.`
+      );
+    }
+
+    const depMs = Date.parse(body.expectedDepartureAt);
+    const retMs = Date.parse(body.expectedReturnAt);
+    if (!Number.isFinite(depMs) || !Number.isFinite(retMs) || retMs <= depMs) {
+      throw new DomainError(
+        400,
+        'VALIDATION_FAILED',
+        'expectedReturnAt must be strictly after expectedDepartureAt.'
+      );
+    }
+
+    const category = body.category || 'WEEKEND_HOME_VISIT';
+    const policy =
+      this.state.exeatPolicies.find(
+        (p) => p.tenantId === user.tenantId && p.category === category
+      ) ||
+      this.state.exeatPolicies.find((p) => p.tenantId === user.tenantId);
+    if (!policy) {
+      throw new DomainError(400, 'VALIDATION_FAILED', 'No active Exeat policy configured.');
+    }
+
+    const alloc = this.state.boardingAllocations.find(
+      (b) => b.tenantId === user.tenantId && b.learnerId === learner.id
+    );
+    const submitImmediately = body.submitImmediately !== false;
+    const seq = 128 + this.state.exeatRequests.length;
+    const refCode = `EX-2026-${String(seq).padStart(6, '0')}`;
+    const nowIso = new Date().toISOString();
+    const depEndIso = body.departureWindowEndAt
+      ? new Date(body.departureWindowEndAt).toISOString()
+      : new Date(depMs + policy.passValidityMinutes * 60_000).toISOString();
+
+    const rec: ExeatRequestRecord = {
+      id: `ex-req-${crypto.randomUUID().slice(0, 8)}`,
+      tenantId: user.tenantId,
+      referenceCode: refCode,
+      learnerId: learner.id,
+      learnerNumber: learner.learnerNumber,
+      learnerName: `${learner.firstName} ${learner.lastName}`,
+      className: learner.className,
+      dormitoryName: alloc?.dormitoryName || 'Day / General Welfare',
+      bedNumber: alloc?.bedNumber || 'N/A',
+      requesterUserId: user.id,
+      requesterName: user.fullName,
+      category,
+      requestVersion: 1,
+      destinationSummary: body.destinationSummary.trim() || 'Authorized Guardian Residence',
+      expectedDepartureAt: new Date(depMs).toISOString(),
+      departureWindowEndAt: depEndIso,
+      expectedReturnAt: new Date(retMs).toISOString(),
+      guardianConfirmationRequired: policy.guardianConfirmationRequired,
+      collectorVerificationRequired: policy.collectorVerificationRequired,
+      authorizedCollectorName: body.authorizedCollectorName?.trim() || undefined,
+      authorizedCollectorRelationship: body.authorizedCollectorRelationship?.trim() || undefined,
+      authorizedCollectorIdLast4: body.authorizedCollectorIdLast4?.trim().slice(-4) || undefined,
+      authorizationStatus: submitImmediately ? 'PENDING_APPROVAL' : 'DRAFT',
+      movementStatus: 'NOT_DEPARTED',
+      sensitiveReasonNote: body.sensitiveReasonNote?.trim() || undefined,
+      isEmergency: false,
+      emergencyReviewStatus: 'NOT_APPLICABLE',
+      approvalSteps: policy.approvalRoute.map((step, idx) => ({
+        id: `ex-step-${crypto.randomUUID().slice(0, 8)}`,
+        stepOrder: idx + 1,
+        requestVersion: 1,
+        requiredRoleCode: step.roleCode,
+        requiredRoleLabel: step.roleLabel,
+        requesterUserId: user.id,
+        decision: 'PENDING',
+      })),
+      notifications: [],
+      guardianAcknowledgements: [],
+      gatePasses: [],
+      movementEvents: [],
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    this.state.exeatRequests.unshift(rec);
+    this.appendAudit({
+      tenantId: user.tenantId,
+      actorType: 'USER',
+      actorId: user.id,
+      actorRole: user.role,
+      action: 'EXEAT_REQUEST_CREATED',
+      entityType: 'EXEAT_REQUEST',
+      entityId: rec.id,
+      correlationId,
+      reasonCode: rec.category,
+      beforeState: {},
+      afterState: {
+        referenceCode: rec.referenceCode,
+        requestVersion: rec.requestVersion,
+        authorizationStatus: rec.authorizationStatus,
+      },
+      sensitivityClass: 'CHILD_SENSITIVE',
+      summary: `Created Exeat request ${rec.referenceCode} (${rec.category}) for ${rec.learnerNumber}.`,
+    });
+
+    return this.sanitizeExeatForViewer(rec, user.role);
+  }
+
+  updateExeatSchedule(
+    user: SyntheticUser,
+    requestId: string,
+    body: {
+      expectedDepartureAt?: string;
+      expectedReturnAt?: string;
+      destinationSummary?: string;
+    },
+    correlationId: string
+  ) {
+    if (user.role === 'PARENT' || user.role === 'QUEUE_ATTENDANT') {
+      throw new DomainError(403, 'FORBIDDEN', 'Only authorized school staff may edit exeat schedules.');
+    }
+    const rec = this.state.exeatRequests.find(
+      (r) => r.id === requestId && r.tenantId === user.tenantId
+    );
+    if (!rec) throw new DomainError(404, 'NOT_FOUND', 'Exeat request not found.');
+    if (rec.movementStatus !== 'NOT_DEPARTED') {
+      throw new DomainError(
+        409,
+        'VERSION_CONFLICT',
+        'Cannot alter departure or return schedule after physical gate checkout.'
+      );
+    }
+
+    const nextDep = body.expectedDepartureAt
+      ? new Date(body.expectedDepartureAt).toISOString()
+      : rec.expectedDepartureAt;
+    const nextRet = body.expectedReturnAt
+      ? new Date(body.expectedReturnAt).toISOString()
+      : rec.expectedReturnAt;
+    if (Date.parse(nextRet) <= Date.parse(nextDep)) {
+      throw new DomainError(
+        400,
+        'VALIDATION_FAILED',
+        'Return timestamp must remain strictly after departure timestamp.'
+      );
+    }
+
+    const prevVersion = rec.requestVersion;
+    const nextVersion = prevVersion + 1;
+    const policy = this.state.exeatPolicies.find(
+      (p) => p.tenantId === user.tenantId && p.category === rec.category
+    );
+    const route = policy?.approvalRoute || [
+      { roleCode: 'TEACHER' as RoleCode, roleLabel: 'Class Teacher / Boarding Master' },
+      { roleCode: 'PRINCIPAL' as RoleCode, roleLabel: 'Principal / Deputy Principal' },
+    ];
+
+    rec.requestVersion = nextVersion;
+    rec.expectedDepartureAt = nextDep;
+    rec.departureWindowEndAt = new Date(Date.parse(nextDep) + 6 * 3_600_000).toISOString();
+    rec.expectedReturnAt = nextRet;
+    if (body.destinationSummary?.trim()) {
+      rec.destinationSummary = body.destinationSummary.trim();
+    }
+
+    for (const step of rec.approvalSteps) {
+      if (step.decision === 'PENDING' || step.decision === 'APPROVED') {
+        step.decision = 'SUPERSEDED';
+      }
+    }
+    for (const pass of rec.gatePasses) {
+      if (pass.status === 'ACTIVE') {
+        pass.status = 'SUPERSEDED';
+      }
+    }
+
+    rec.approvalSteps.push(
+      ...route.map((s, idx) => ({
+        id: `ex-step-${crypto.randomUUID().slice(0, 8)}`,
+        stepOrder: idx + 1,
+        requestVersion: nextVersion,
+        requiredRoleCode: s.roleCode,
+        requiredRoleLabel: s.roleLabel,
+        requesterUserId: rec.requesterUserId,
+        decision: 'PENDING' as const,
+      }))
+    );
+    rec.authorizationStatus = 'PENDING_APPROVAL';
+    rec.updatedAt = new Date().toISOString();
+
+    this.appendAudit({
+      tenantId: user.tenantId,
+      actorType: 'USER',
+      actorId: user.id,
+      actorRole: user.role,
+      action: 'EXEAT_MATERIAL_SCHEDULE_CHANGED',
+      entityType: 'EXEAT_REQUEST',
+      entityId: rec.id,
+      correlationId,
+      reasonCode: 'VERSION_INVALIDATED_FOR_REAPPROVAL',
+      beforeState: { requestVersion: prevVersion },
+      afterState: { requestVersion: nextVersion, authorizationStatus: rec.authorizationStatus },
+      sensitivityClass: 'CHILD_SENSITIVE',
+      summary: `Material schedule edit on ${rec.referenceCode} bumped v${prevVersion} -> v${nextVersion}; prior approvals and active passes superseded.`,
+    });
+
+    return this.sanitizeExeatForViewer(rec, user.role);
+  }
+
+  decideExeatApprovalStep(
+    user: SyntheticUser,
+    requestId: string,
+    stepOrder: number,
+    body: { decision: 'APPROVED' | 'REJECTED'; requestVersion: number; note?: string },
+    correlationId: string
+  ) {
+    if (user.role === 'PARENT' || user.role === 'QUEUE_ATTENDANT') {
+      throw new DomainError(403, 'FORBIDDEN', 'Role cannot decide school staff approval steps.');
+    }
+    const rec = this.state.exeatRequests.find(
+      (r) => r.id === requestId && r.tenantId === user.tenantId
+    );
+    if (!rec) throw new DomainError(404, 'NOT_FOUND', 'Exeat request not found.');
+    if (rec.authorizationStatus === 'DRAFT') {
+      rec.authorizationStatus = 'PENDING_APPROVAL';
+    }
+    if (rec.authorizationStatus !== 'PENDING_APPROVAL') {
+      throw new DomainError(
+        409,
+        'VERSION_CONFLICT',
+        `Cannot process staff approval while status is ${rec.authorizationStatus}.`
+      );
+    }
+    if (Number(body.requestVersion) !== rec.requestVersion) {
+      throw new DomainError(
+        409,
+        'VERSION_CONFLICT',
+        `Stale requestVersion ${body.requestVersion}; current version is ${rec.requestVersion}.`
+      );
+    }
+    if (user.id === rec.requesterUserId) {
+      throw new DomainError(
+        403,
+        'FORBIDDEN',
+        'Maker-Checker Safeguard: Requester cannot approve their own exeat request.'
+      );
+    }
+
+    const activeSteps = rec.approvalSteps.filter((s) => s.requestVersion === rec.requestVersion);
+    const step = activeSteps.find((s) => s.stepOrder === stepOrder);
+    if (!step || step.decision !== 'PENDING') {
+      throw new DomainError(409, 'VERSION_CONFLICT', 'Target approval step is not pending.');
+    }
+    const priorPending = activeSteps.some(
+      (s) => s.stepOrder < stepOrder && s.decision === 'PENDING'
+    );
+    if (priorPending) {
+      throw new DomainError(
+        409,
+        'APPROVAL_REQUIRED',
+        'Earlier approval stage must complete before this stage.'
+      );
+    }
+
+    if (step.requiredRoleCode === 'PRINCIPAL' && user.role !== 'PRINCIPAL' && user.role !== 'SCHOOL_ADMIN') {
+      throw new DomainError(
+        403,
+        'FORBIDDEN',
+        'Principal or School Admin role is required for final leadership approval stage.'
+      );
+    }
+
+    const policy = this.state.exeatPolicies.find(
+      (p) => p.tenantId === user.tenantId && p.category === rec.category
+    );
+    const requireDistinct = policy?.requireDistinctApprovers !== false;
+    if (body.decision === 'APPROVED' && requireDistinct && activeSteps.length >= 2) {
+      const priorApprovers = activeSteps
+        .filter((s) => s.decision === 'APPROVED' && s.approverUserId)
+        .map((s) => s.approverUserId);
+      const remainingAfter = activeSteps.filter(
+        (s) => s.stepOrder > stepOrder && s.decision === 'PENDING'
+      ).length;
+      if (
+        remainingAfter === 0 &&
+        priorApprovers.length > 0 &&
+        priorApprovers.every((id) => id === user.id)
+      ) {
+        throw new DomainError(
+          403,
+          'FORBIDDEN',
+          'Safeguarding Control: The same officer cannot approve every stage on a multi-stage exeat.'
+        );
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    step.decision = body.decision;
+    step.approverUserId = user.id;
+    step.approverName = user.fullName;
+    step.decisionNote = body.note?.trim() || undefined;
+    step.decidedAt = nowIso;
+
+    if (body.decision === 'REJECTED') {
+      for (const other of activeSteps) {
+        if (other.decision === 'PENDING') other.decision = 'SKIPPED';
+      }
+      rec.authorizationStatus = 'REJECTED';
+    } else {
+      const allDone = activeSteps.every((s) => s.decision === 'APPROVED');
+      if (allDone) {
+        if (rec.guardianConfirmationRequired) {
+          rec.authorizationStatus = 'PENDING_GUARDIAN_CONFIRMATION';
+          rec.notifications.unshift({
+            id: `ex-not-${crypto.randomUUID().slice(0, 8)}`,
+            requestVersion: rec.requestVersion,
+            channel: 'SMS',
+            purposeCode: 'BOARDING_EXEAT',
+            consentVerified: true,
+            deliveryStatus: 'DELIVERED',
+            providerMessageRef: `AT-DELIV-${Math.floor(100000 + Math.random() * 899999)}`,
+            deliveryReceiptAt: nowIso,
+            payloadSummary: `Exeat ${rec.referenceCode} (v${rec.requestVersion}) awaits your authenticated confirmation in the Parent Portal.`,
+          });
+        } else {
+          rec.authorizationStatus = 'APPROVED';
+          this.issueActiveGatePassForRequest(rec, user.fullName);
+        }
+      }
+    }
+    rec.updatedAt = nowIso;
+
+    this.appendAudit({
+      tenantId: user.tenantId,
+      actorType: 'USER',
+      actorId: user.id,
+      actorRole: user.role,
+      action: `EXEAT_STEP_${body.decision}`,
+      entityType: 'EXEAT_REQUEST',
+      entityId: rec.id,
+      correlationId,
+      reasonCode: `STEP_${stepOrder}_V${rec.requestVersion}`,
+      beforeState: { stepOrder, decision: 'PENDING' },
+      afterState: { stepOrder, decision: body.decision, authorizationStatus: rec.authorizationStatus },
+      sensitivityClass: 'CHILD_SENSITIVE',
+      summary: `${user.fullName} recorded ${body.decision} on step ${stepOrder} of ${rec.referenceCode} (v${rec.requestVersion}).`,
+    });
+
+    return this.sanitizeExeatForViewer(rec, user.role);
+  }
+
+  confirmExeatByGuardian(
+    user: SyntheticUser,
+    requestId: string,
+    body: { decision: 'CONFIRMED' | 'DECLINED'; requestVersion: number; collectorConfirmed?: boolean },
+    correlationId: string
+  ) {
+    if (user.role !== 'PARENT') {
+      throw new DomainError(
+        403,
+        'FORBIDDEN',
+        'Guardian Confirmation Control: Only an authenticated Guardian (PARENT persona) may confirm or decline an exeat.'
+      );
+    }
+    const rec = this.state.exeatRequests.find(
+      (r) => r.id === requestId && r.tenantId === user.tenantId
+    );
+    if (!rec) throw new DomainError(404, 'NOT_FOUND', 'Exeat request not found.');
+    if (!user.linkedLearnerIds?.includes(rec.learnerId)) {
+      throw new DomainError(
+        403,
+        'FORBIDDEN',
+        'Custody Control: Guardian is not linked to this learner.'
+      );
+    }
+    const learner = this.state.learners.find((l) => l.id === rec.learnerId);
+    const verifiedGuardian = learner?.guardians.find((g) => g.authorityStatus === 'VERIFIED');
+    if (!verifiedGuardian) {
+      throw new DomainError(
+        403,
+        'FORBIDDEN',
+        'Guardian custody authority is not VERIFIED on learner record.'
+      );
+    }
+    if (Number(body.requestVersion) !== rec.requestVersion) {
+      throw new DomainError(
+        409,
+        'VERSION_CONFLICT',
+        `Guardian confirmation targets stale v${body.requestVersion}; current request is v${rec.requestVersion}.`
+      );
+    }
+    if (rec.authorizationStatus !== 'PENDING_GUARDIAN_CONFIRMATION') {
+      throw new DomainError(
+        409,
+        'VERSION_CONFLICT',
+        `Request is in ${rec.authorizationStatus}, not awaiting guardian confirmation.`
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    rec.guardianAcknowledgements.unshift({
+      id: `ex-ack-${crypto.randomUUID().slice(0, 8)}`,
+      requestVersion: rec.requestVersion,
+      guardianId: verifiedGuardian.guardianId,
+      guardianName: verifiedGuardian.fullName,
+      custodyAuthorityStatus: 'VERIFIED',
+      verificationChannel: 'Authenticated Guardian OIDC Portal Session',
+      decision: body.decision,
+      collectorConfirmed: Boolean(body.collectorConfirmed),
+      acknowledgedAt: nowIso,
+    });
+
+    if (body.decision === 'CONFIRMED') {
+      rec.authorizationStatus = 'APPROVED';
+      this.issueActiveGatePassForRequest(rec, 'SchoolOS Exeat Authority');
+    } else {
+      rec.authorizationStatus = 'REJECTED';
+    }
+    rec.updatedAt = nowIso;
+
+    this.appendAudit({
+      tenantId: user.tenantId,
+      actorType: 'USER',
+      actorId: user.id,
+      actorRole: user.role,
+      action: `EXEAT_GUARDIAN_${body.decision}`,
+      entityType: 'EXEAT_REQUEST',
+      entityId: rec.id,
+      correlationId,
+      reasonCode: 'AUTHENTICATED_GUARDIAN_ACK',
+      beforeState: { authorizationStatus: 'PENDING_GUARDIAN_CONFIRMATION' },
+      afterState: {
+        authorizationStatus: rec.authorizationStatus,
+        requestVersion: rec.requestVersion,
+      },
+      sensitivityClass: 'CHILD_SENSITIVE',
+      summary: `Verified guardian ${verifiedGuardian.fullName} ${body.decision} ${rec.referenceCode} (v${rec.requestVersion}).`,
+    });
+
+    return this.sanitizeExeatForViewer(rec, user.role);
+  }
+
+  revokeExeatBeforeDeparture(
+    user: SyntheticUser,
+    requestId: string,
+    body: { reason?: string },
+    correlationId: string
+  ) {
+    if (user.role !== 'PRINCIPAL' && user.role !== 'SCHOOL_ADMIN' && user.role !== 'TEACHER') {
+      throw new DomainError(403, 'FORBIDDEN', 'Only authorized staff can revoke an approved exeat.');
+    }
+    const rec = this.state.exeatRequests.find(
+      (r) => r.id === requestId && r.tenantId === user.tenantId
+    );
+    if (!rec) throw new DomainError(404, 'NOT_FOUND', 'Exeat request not found.');
+    if (rec.movementStatus !== 'NOT_DEPARTED') {
+      throw new DomainError(
+        409,
+        'VERSION_CONFLICT',
+        'Cannot revoke before departure because student has already checked out.'
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    rec.authorizationStatus = 'REVOKED_BEFORE_DEPARTURE';
+    rec.revokedAt = nowIso;
+    rec.revokedReason = body.reason?.trim() || 'Revoked prior to physical gate departure';
+    for (const pass of rec.gatePasses) {
+      if (pass.status === 'ACTIVE') {
+        pass.status = 'REVOKED';
+        pass.revokedAt = nowIso;
+      }
+    }
+    rec.updatedAt = nowIso;
+
+    this.appendAudit({
+      tenantId: user.tenantId,
+      actorType: 'USER',
+      actorId: user.id,
+      actorRole: user.role,
+      action: 'EXEAT_REVOKED_BEFORE_DEPARTURE',
+      entityType: 'EXEAT_REQUEST',
+      entityId: rec.id,
+      correlationId,
+      reasonCode: 'PRE_DEPARTURE_REVOCATION',
+      beforeState: { authorizationStatus: 'APPROVED' },
+      afterState: { authorizationStatus: 'REVOKED_BEFORE_DEPARTURE' },
+      sensitivityClass: 'CHILD_SENSITIVE',
+      summary: `Revoked ${rec.referenceCode} prior to departure; active gate pass invalidated.`,
+    });
+
+    return this.sanitizeExeatForViewer(rec, user.role);
+  }
+
+  verifyGatePass(
+    user: SyntheticUser,
+    body: { qrToken?: string; passReference?: string; studentIdScanOnly?: boolean },
+    _correlationId: string
+  ) {
+    if (user.role === 'PARENT') {
+      throw new DomainError(403, 'FORBIDDEN', 'Parent accounts cannot operate the Gate Console.');
+    }
+    if (body.studentIdScanOnly) {
+      throw new DomainError(
+        403,
+        'FORBIDDEN',
+        'GATE_AUTHORIZATION_REQUIRED: A student ID scan alone never authorizes departure.'
+      );
+    }
+    const rawToken = body.qrToken?.trim();
+    const passRef = body.passReference?.trim().toUpperCase();
+    if (!rawToken && !passRef) {
+      throw new DomainError(
+        400,
+        'VALIDATION_FAILED',
+        'Scan an opaque QR pass token or enter a valid Exeat / Pass reference.'
+      );
+    }
+
+    const tokenHash = rawToken ? this.hashExeatToken(rawToken) : null;
+    const tenantRequests = this.state.exeatRequests.filter((r) => r.tenantId === user.tenantId);
+
+    for (const req of tenantRequests) {
+      const matchedPass = req.gatePasses.find(
+        (p) =>
+          (tokenHash && p.tokenHash === tokenHash) ||
+          (passRef &&
+            (p.passReference.toUpperCase() === passRef ||
+              req.referenceCode.toUpperCase() === passRef))
+      );
+      if (matchedPass || (passRef && req.referenceCode.toUpperCase() === passRef)) {
+        const activeOrLatestPass = matchedPass || req.gatePasses[0] || null;
+        return {
+          found: true,
+          exeatRequestId: req.id,
+          referenceCode: req.referenceCode,
+          requestVersion: req.requestVersion,
+          learnerId: req.learnerId,
+          learnerNumber: req.learnerNumber,
+          learnerName: req.learnerName,
+          className: req.className,
+          category: req.category,
+          authorizationStatus: req.authorizationStatus,
+          movementStatus: req.movementStatus,
+          isOverdue: this.computeIsExeatOverdue(req),
+          expectedReturnAt: req.expectedReturnAt,
+          guardianConfirmationStatus: req.guardianConfirmationRequired
+            ? req.guardianAcknowledgements.some(
+                (a) => a.requestVersion === req.requestVersion && a.decision === 'CONFIRMED'
+              )
+              ? 'VERIFIED'
+              : 'PENDING'
+            : 'NOT_REQUIRED',
+          collectorVerificationRequired: req.collectorVerificationRequired,
+          authorizedCollectorSummary: req.authorizedCollectorName
+            ? `${req.authorizedCollectorName} (${req.authorizedCollectorRelationship || 'Guardian'}${
+                req.authorizedCollectorIdLast4 ? ` · ID ****${req.authorizedCollectorIdLast4}` : ''
+              })`
+            : undefined,
+          pass: activeOrLatestPass
+            ? {
+                passReference: activeOrLatestPass.passReference,
+                status: activeOrLatestPass.status,
+                validFrom: activeOrLatestPass.validFrom,
+                validUntil: activeOrLatestPass.validUntil,
+                requestVersion: activeOrLatestPass.requestVersion,
+              }
+            : null,
+          canCheckout:
+            (req.authorizationStatus === 'APPROVED' ||
+              req.authorizationStatus === 'EMERGENCY_AUTHORIZED') &&
+            req.movementStatus === 'NOT_DEPARTED' &&
+            activeOrLatestPass?.status === 'ACTIVE' &&
+            activeOrLatestPass.requestVersion === req.requestVersion &&
+            Date.now() <= Date.parse(activeOrLatestPass.validUntil),
+          canCheckin: req.movementStatus === 'CHECKED_OUT',
+        };
+      }
+    }
+
+    throw new DomainError(
+      404,
+      'NOT_FOUND',
+      'No matching gate pass or exeat authorization found for this tenant.'
+    );
+  }
+
+  checkoutAtGate(
+    user: SyntheticUser,
+    body: {
+      qrToken?: string;
+      passReference?: string;
+      confirmedLearnerId: string;
+      collectorVerified?: boolean;
+      collectorVerificationNote?: string;
+      idempotencyKey: string;
+    },
+    correlationId: string
+  ) {
+    if (user.role === 'PARENT') {
+      throw new DomainError(403, 'FORBIDDEN', 'Only gate or authorized school officers can record departures.');
+    }
+    const idemKey = body.idempotencyKey?.trim();
+    if (!idemKey) {
+      throw new DomainError(400, 'VALIDATION_FAILED', 'Idempotency-Key is required for gate checkout.');
+    }
+
+    const scopedKey = `EXEAT_CHECKOUT:${user.tenantId}:${idemKey}`;
+    const payloadHash = sha256Short(body);
+    const existingIdem = this.idempotencyMap.get(scopedKey);
+    if (existingIdem) {
+      if (existingIdem.payloadHash !== payloadHash) {
+        throw new DomainError(409, 'IDEMPOTENCY_CONFLICT', 'Idempotency-Key reused with different payload.');
+      }
+      return { ...(existingIdem.responseBody as Record<string, unknown>), idempotentReplay: true };
+    }
+
+    const tokenHash = body.qrToken ? this.hashExeatToken(body.qrToken) : null;
+    const passRef = body.passReference?.trim().toUpperCase();
+    const rec = this.state.exeatRequests.find(
+      (r) =>
+        r.tenantId === user.tenantId &&
+        r.gatePasses.some(
+          (p) =>
+            (tokenHash && p.tokenHash === tokenHash) ||
+            (passRef &&
+              (p.passReference.toUpperCase() === passRef ||
+                r.referenceCode.toUpperCase() === passRef))
+        )
+    );
+    if (!rec) {
+      throw new DomainError(404, 'NOT_FOUND', 'Gate pass not recognized for this school tenant.');
+    }
+    if (rec.movementStatus !== 'NOT_DEPARTED') {
+      throw new DomainError(409, 'VERSION_CONFLICT', 'Student has already checked out on this exeat.');
+    }
+    if (
+      rec.authorizationStatus !== 'APPROVED' &&
+      rec.authorizationStatus !== 'EMERGENCY_AUTHORIZED'
+    ) {
+      throw new DomainError(
+        403,
+        'APPROVAL_REQUIRED',
+        `Checkout blocked: exeat authorization status is ${rec.authorizationStatus}.`
+      );
+    }
+
+    const pass = rec.gatePasses.find(
+      (p) =>
+        (tokenHash && p.tokenHash === tokenHash) ||
+        (passRef &&
+          (p.passReference.toUpperCase() === passRef ||
+            rec.referenceCode.toUpperCase() === passRef))
+    )!;
+    if (pass.status === 'REVOKED') {
+      throw new DomainError(403, 'FORBIDDEN', 'Gate pass has been revoked before departure.');
+    }
+    if (pass.status === 'REDEEMED') {
+      throw new DomainError(409, 'VERSION_CONFLICT', 'Gate pass has already been redeemed.');
+    }
+    if (pass.status !== 'ACTIVE' || pass.requestVersion !== rec.requestVersion) {
+      throw new DomainError(409, 'VERSION_CONFLICT', 'Gate pass is superseded or inactive.');
+    }
+    if (Date.now() > Date.parse(pass.validUntil)) {
+      pass.status = 'EXPIRED';
+      throw new DomainError(403, 'FORBIDDEN', 'Gate pass validity window has expired.');
+    }
+    if (body.confirmedLearnerId !== rec.learnerId) {
+      throw new DomainError(409, 'VALIDATION_FAILED', 'Confirmed student identity does not match pass.');
+    }
+    if (rec.collectorVerificationRequired && !body.collectorVerified) {
+      throw new DomainError(
+        403,
+        'APPROVAL_REQUIRED',
+        'Authorized collector verification must be confirmed before checkout.'
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    pass.status = 'REDEEMED';
+    pass.redeemedAt = nowIso;
+    pass.redeemedByName = user.fullName;
+
+    rec.movementStatus = 'CHECKED_OUT';
+    rec.checkedOutAt = nowIso;
+    rec.updatedAt = nowIso;
+    rec.movementEvents.push({
+      id: `ex-mov-${crypto.randomUUID().slice(0, 8)}`,
+      eventType: 'STUDENT_CHECKED_OUT',
+      captureMode: body.qrToken ? 'QR_GATE' : 'MANUAL_PASS_REF',
+      idempotencyKey: idemKey,
+      recordedById: user.id,
+      recordedByName: user.fullName,
+      collectorVerified: Boolean(body.collectorVerified),
+      collectorVerificationNote: body.collectorVerificationNote?.trim() || undefined,
+      occurredAt: nowIso,
+    });
+
+    this.appendAudit({
+      tenantId: user.tenantId,
+      actorType: 'USER',
+      actorId: user.id,
+      actorRole: user.role,
+      action: 'EXEAT_STUDENT_CHECKED_OUT',
+      entityType: 'EXEAT_MOVEMENT',
+      entityId: rec.id,
+      correlationId,
+      reasonCode: 'GATE_PASS_REDEEMED',
+      beforeState: { movementStatus: 'NOT_DEPARTED' },
+      afterState: { movementStatus: 'CHECKED_OUT', passReference: pass.passReference },
+      sensitivityClass: 'SECURITY_AUDIT',
+      summary: `Gate checkout completed for ${rec.referenceCode} (${rec.learnerNumber}) via ${pass.passReference}.`,
+    });
+
+    this.state.outboxEvents.unshift({
+      id: `out-${crypto.randomUUID().slice(0, 8)}`,
+      tenantId: user.tenantId,
+      eventType: 'EXEAT_CHECKED_OUT',
+      aggregateType: 'EXEAT_REQUEST',
+      aggregateId: rec.id,
+      correlationId,
+      occurredAt: nowIso,
+      published: true,
+    });
+
+    const responseBody = {
+      idempotentReplay: false,
+      request: this.sanitizeExeatForViewer(rec, user.role),
+    };
+    this.idempotencyMap.set(scopedKey, { payloadHash, statusCode: 201, responseBody });
+    return responseBody;
+  }
+
+  checkinAtGate(
+    user: SyntheticUser,
+    body: { exeatRequestId: string; confirmedLearnerId: string; idempotencyKey?: string },
+    correlationId: string
+  ) {
+    if (user.role === 'PARENT') {
+      throw new DomainError(403, 'FORBIDDEN', 'Only gate or authorized school officers can record returns.');
+    }
+    const rec = this.state.exeatRequests.find(
+      (r) => r.id === body.exeatRequestId && r.tenantId === user.tenantId
+    );
+    if (!rec) throw new DomainError(404, 'NOT_FOUND', 'Exeat request not found.');
+    if (rec.movementStatus !== 'CHECKED_OUT') {
+      throw new DomainError(
+        409,
+        'VERSION_CONFLICT',
+        `Cannot record gate return when movementStatus is ${rec.movementStatus}.`
+      );
+    }
+    if (body.confirmedLearnerId !== rec.learnerId) {
+      throw new DomainError(409, 'VALIDATION_FAILED', 'Confirmed learner does not match exeat record.');
+    }
+
+    const nowIso = new Date().toISOString();
+    rec.movementStatus = 'RETURNED';
+    rec.returnedAt = nowIso;
+    rec.updatedAt = nowIso;
+    rec.movementEvents.push({
+      id: `ex-mov-${crypto.randomUUID().slice(0, 8)}`,
+      eventType: 'STUDENT_RETURNED',
+      captureMode: 'QR_GATE',
+      idempotencyKey: body.idempotencyKey?.trim() || `checkin-${crypto.randomUUID().slice(0, 8)}`,
+      recordedById: user.id,
+      recordedByName: user.fullName,
+      collectorVerified: true,
+      occurredAt: nowIso,
+    });
+
+    for (const esc of this.state.exeatOverdueEscalations) {
+      if (esc.tenantId === user.tenantId && esc.exeatRequestId === rec.id && esc.status !== 'RESOLVED') {
+        esc.status = 'RESOLVED';
+        esc.resolvedAt = nowIso;
+        esc.resolvedByName = user.fullName;
+        esc.resolutionNote = 'Resolved by verified gate check-in event.';
+      }
+    }
+
+    this.appendAudit({
+      tenantId: user.tenantId,
+      actorType: 'USER',
+      actorId: user.id,
+      actorRole: user.role,
+      action: 'EXEAT_STUDENT_RETURNED',
+      entityType: 'EXEAT_MOVEMENT',
+      entityId: rec.id,
+      correlationId,
+      reasonCode: 'GATE_RETURN_VERIFIED',
+      beforeState: { movementStatus: 'CHECKED_OUT' },
+      afterState: { movementStatus: 'RETURNED', returnedAt: nowIso },
+      sensitivityClass: 'SECURITY_AUDIT',
+      summary: `Gate check-in verified for ${rec.referenceCode} (${rec.learnerNumber}).`,
+    });
+
+    return this.sanitizeExeatForViewer(rec, user.role);
+  }
+
+  recordDualControlReturnCorrection(
+    user: SyntheticUser,
+    requestId: string,
+    body: { secondaryAuthorizerUserId: string; evidenceRef: string },
+    correlationId: string
+  ) {
+    if (user.role !== 'PRINCIPAL' && user.role !== 'SCHOOL_ADMIN') {
+      throw new DomainError(
+        403,
+        'FORBIDDEN',
+        'Dual-control return correction requires Principal or School Admin.'
+      );
+    }
+    const rec = this.state.exeatRequests.find(
+      (r) => r.id === requestId && r.tenantId === user.tenantId
+    );
+    if (!rec) throw new DomainError(404, 'NOT_FOUND', 'Exeat request not found.');
+    if (rec.movementStatus !== 'CHECKED_OUT') {
+      throw new DomainError(409, 'VERSION_CONFLICT', 'Only CHECKED_OUT requests can receive return corrections.');
+    }
+    if (!body.secondaryAuthorizerUserId || body.secondaryAuthorizerUserId === user.id) {
+      throw new DomainError(
+        403,
+        'FORBIDDEN',
+        'Dual Control Required: Secondary authorizer must be a different staff member.'
+      );
+    }
+    const secondary = this.state.users.find(
+      (u) => u.id === body.secondaryAuthorizerUserId && u.tenantId === user.tenantId && u.role !== 'PARENT'
+    );
+    if (!secondary) {
+      throw new DomainError(400, 'VALIDATION_FAILED', 'Valid secondary staff authorizer required.');
+    }
+    if (!body.evidenceRef?.trim()) {
+      throw new DomainError(400, 'VALIDATION_FAILED', 'Documented evidence reference is required.');
+    }
+
+    const checkoutEvent = rec.movementEvents.find((e) => e.eventType === 'STUDENT_CHECKED_OUT');
+    const nowIso = new Date().toISOString();
+    rec.movementStatus = 'RETURNED';
+    rec.returnedAt = nowIso;
+    rec.updatedAt = nowIso;
+    rec.movementEvents.push({
+      id: `ex-mov-${crypto.randomUUID().slice(0, 8)}`,
+      eventType: 'RETURN_CORRECTION',
+      captureMode: 'DUAL_CONTROL_CORRECTION',
+      idempotencyKey: `corr-${crypto.randomUUID().slice(0, 8)}`,
+      recordedById: user.id,
+      recordedByName: user.fullName,
+      secondaryAuthorizerId: secondary.id,
+      secondaryAuthorizerName: secondary.fullName,
+      collectorVerified: false,
+      supersedesEventId: checkoutEvent?.id,
+      evidenceRef: body.evidenceRef.trim(),
+      occurredAt: nowIso,
+    });
+
+    for (const esc of this.state.exeatOverdueEscalations) {
+      if (esc.tenantId === user.tenantId && esc.exeatRequestId === rec.id && esc.status !== 'RESOLVED') {
+        esc.status = 'RESOLVED';
+        esc.resolvedAt = nowIso;
+        esc.resolvedByName = `${user.fullName} + ${secondary.fullName}`;
+        esc.resolutionNote = `Dual-control compensating return correction (${body.evidenceRef.trim()}).`;
+      }
+    }
+
+    this.appendAudit({
+      tenantId: user.tenantId,
+      actorType: 'USER',
+      actorId: user.id,
+      actorRole: user.role,
+      action: 'EXEAT_RETURN_CORRECTION_RECORDED',
+      entityType: 'EXEAT_MOVEMENT',
+      entityId: rec.id,
+      correlationId,
+      reasonCode: 'DUAL_CONTROL_CORRECTION',
+      beforeState: { movementStatus: 'CHECKED_OUT' },
+      afterState: { movementStatus: 'RETURNED', secondaryAuthorizer: secondary.id },
+      sensitivityClass: 'CHILD_SENSITIVE',
+      summary: `Dual-control return correction recorded on ${rec.referenceCode} (${body.evidenceRef.trim()}).`,
+    });
+
+    return this.sanitizeExeatForViewer(rec, user.role);
+  }
+
+  createEmergencyRelease(
+    user: SyntheticUser,
+    body: {
+      learnerId: string;
+      emergencyReasonCode: string;
+      destinationSummary: string;
+      expectedReturnAt: string;
+      escortName: string;
+      sensitiveMedicalNote?: string;
+    },
+    correlationId: string
+  ) {
+    if (user.role === 'PARENT' || user.role === 'QUEUE_ATTENDANT') {
+      throw new DomainError(403, 'FORBIDDEN', 'Only designated school officers may authorize emergency release.');
+    }
+    const learner = this.state.learners.find(
+      (l) => l.id === body.learnerId && l.tenantId === user.tenantId
+    );
+    if (!learner) throw new DomainError(404, 'NOT_FOUND', 'Learner not found.');
+    if (!body.emergencyReasonCode?.trim() || !body.escortName?.trim()) {
+      throw new DomainError(
+        400,
+        'VALIDATION_FAILED',
+        'Documented emergency reason code and escort name are mandatory for break-glass release.'
+      );
+    }
+
+    const alloc = this.state.boardingAllocations.find(
+      (b) => b.tenantId === user.tenantId && b.learnerId === learner.id
+    );
+    const nowIso = new Date().toISOString();
+    const seq = 128 + this.state.exeatRequests.length;
+    const refCode = `EX-EMG-${String(seq).padStart(4, '0')}`;
+
+    const rec: ExeatRequestRecord = {
+      id: `ex-req-${crypto.randomUUID().slice(0, 8)}`,
+      tenantId: user.tenantId,
+      referenceCode: refCode,
+      learnerId: learner.id,
+      learnerNumber: learner.learnerNumber,
+      learnerName: `${learner.firstName} ${learner.lastName}`,
+      className: learner.className,
+      dormitoryName: alloc?.dormitoryName || 'Day / General Welfare',
+      bedNumber: alloc?.bedNumber || 'N/A',
+      requesterUserId: user.id,
+      requesterName: user.fullName,
+      category: 'EMERGENCY',
+      requestVersion: 1,
+      destinationSummary: body.destinationSummary.trim() || 'Emergency Referral Hospital',
+      expectedDepartureAt: nowIso,
+      departureWindowEndAt: new Date(Date.now() + 3 * 3_600_000).toISOString(),
+      expectedReturnAt: new Date(body.expectedReturnAt).toISOString(),
+      guardianConfirmationRequired: false,
+      collectorVerificationRequired: true,
+      authorizedCollectorName: body.escortName.trim(),
+      authorizedCollectorRelationship: 'Designated Emergency Escort',
+      authorizationStatus: 'EMERGENCY_AUTHORIZED',
+      movementStatus: 'NOT_DEPARTED',
+      sensitiveReasonNote: body.sensitiveMedicalNote?.trim() || undefined,
+      isEmergency: true,
+      emergencyReasonCode: body.emergencyReasonCode.trim(),
+      emergencyOfficerId: user.id,
+      emergencyOfficerName: user.fullName,
+      emergencyReviewStatus: 'PENDING_REVIEW',
+      approvalSteps: [],
+      notifications: [
+        {
+          id: `ex-not-${crypto.randomUUID().slice(0, 8)}`,
+          requestVersion: 1,
+          channel: 'SMS',
+          purposeCode: 'TRANSPORT_SAFETY',
+          consentVerified: true,
+          deliveryStatus: 'DELIVERED',
+          providerMessageRef: `AT-EMG-${Math.floor(10000 + Math.random() * 89999)}`,
+          deliveryReceiptAt: nowIso,
+          payloadSummary: `Urgent safeguarding notice: Emergency release ${refCode} authorized. Boarding office contacting guardian directly.`,
+        },
+      ],
+      guardianAcknowledgements: [],
+      gatePasses: [],
+      movementEvents: [],
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    this.issueActiveGatePassForRequest(rec, `${user.fullName} (Emergency Break-Glass)`);
+    this.state.exeatRequests.unshift(rec);
+
+    this.appendAudit({
+      tenantId: user.tenantId,
+      actorType: 'USER',
+      actorId: user.id,
+      actorRole: user.role,
+      action: 'EXEAT_EMERGENCY_RELEASE_AUTHORIZED',
+      entityType: 'EXEAT_REQUEST',
+      entityId: rec.id,
+      correlationId,
+      reasonCode: rec.emergencyReasonCode!,
+      beforeState: {},
+      afterState: {
+        authorizationStatus: 'EMERGENCY_AUTHORIZED',
+        emergencyReviewStatus: 'PENDING_REVIEW',
+      },
+      sensitivityClass: 'CHILD_SENSITIVE',
+      summary: `Emergency break-glass release ${rec.referenceCode} authorized by ${user.fullName}; post-event review pending.`,
+    });
+
+    return this.sanitizeExeatForViewer(rec, user.role);
+  }
+
+  reviewEmergencyRelease(user: SyntheticUser, requestId: string, correlationId: string) {
+    if (user.role !== 'PRINCIPAL' && user.role !== 'SCHOOL_ADMIN') {
+      throw new DomainError(403, 'FORBIDDEN', 'Principal or School Admin must review emergency releases.');
+    }
+    const rec = this.state.exeatRequests.find(
+      (r) => r.id === requestId && r.tenantId === user.tenantId
+    );
+    if (!rec || !rec.isEmergency) throw new DomainError(404, 'NOT_FOUND', 'Emergency exeat not found.');
+    if (rec.emergencyOfficerId === user.id) {
+      throw new DomainError(
+        403,
+        'FORBIDDEN',
+        'Independent post-event review must be completed by an officer other than the break-glass authorizer.'
+      );
+    }
+    rec.emergencyReviewStatus = 'REVIEWED';
+    rec.emergencyReviewedByName = user.fullName;
+    rec.updatedAt = new Date().toISOString();
+
+    this.appendAudit({
+      tenantId: user.tenantId,
+      actorType: 'USER',
+      actorId: user.id,
+      actorRole: user.role,
+      action: 'EXEAT_EMERGENCY_REVIEW_COMPLETED',
+      entityType: 'EXEAT_REQUEST',
+      entityId: rec.id,
+      correlationId,
+      reasonCode: 'POST_EVENT_REVIEW_SIGN_OFF',
+      beforeState: { emergencyReviewStatus: 'PENDING_REVIEW' },
+      afterState: { emergencyReviewStatus: 'REVIEWED' },
+      sensitivityClass: 'CHILD_SENSITIVE',
+      summary: `${user.fullName} completed independent review of emergency release ${rec.referenceCode}.`,
+    });
+
+    return this.sanitizeExeatForViewer(rec, user.role);
+  }
+
+  acknowledgeOverdueEscalation(user: SyntheticUser, escalationId: string, correlationId: string) {
+    if (user.role === 'PARENT') {
+      throw new DomainError(403, 'FORBIDDEN', 'Only staff officers can acknowledge overdue escalations.');
+    }
+    const esc = this.state.exeatOverdueEscalations.find(
+      (e) => e.id === escalationId && e.tenantId === user.tenantId
+    );
+    if (!esc) throw new DomainError(404, 'NOT_FOUND', 'Escalation not found.');
+    if (esc.status === 'RESOLVED') return esc;
+    esc.status = 'ACKNOWLEDGED';
+    esc.acknowledgedAt = new Date().toISOString();
+    esc.acknowledgedByName = user.fullName;
+    this.appendAudit({
+      tenantId: user.tenantId,
+      actorType: 'USER',
+      actorId: user.id,
+      actorRole: user.role,
+      action: 'EXEAT_OVERDUE_ACKNOWLEDGED',
+      entityType: 'EXEAT_ESCALATION',
+      entityId: esc.id,
+      correlationId,
+      reasonCode: 'OVERDUE_FOLLOWUP',
+      beforeState: { status: 'OPEN' },
+      afterState: { status: 'ACKNOWLEDGED' },
+      sensitivityClass: 'SECURITY_AUDIT',
+      summary: `Overdue escalation for ${esc.referenceCode} acknowledged by ${user.fullName}.`,
+    });
+    return esc;
+  }
+
+  resolveOverdueEscalation(
+    user: SyntheticUser,
+    escalationId: string,
+    body: { resolutionNote: string },
+    correlationId: string
+  ) {
+    if (user.role === 'PARENT') {
+      throw new DomainError(403, 'FORBIDDEN', 'Only staff officers can resolve overdue escalations.');
+    }
+    const esc = this.state.exeatOverdueEscalations.find(
+      (e) => e.id === escalationId && e.tenantId === user.tenantId
+    );
+    if (!esc) throw new DomainError(404, 'NOT_FOUND', 'Escalation not found.');
+    const req = this.state.exeatRequests.find(
+      (r) => r.id === esc.exeatRequestId && r.tenantId === user.tenantId
+    );
+    if (req && req.movementStatus === 'CHECKED_OUT' && Date.now() > Date.parse(req.expectedReturnAt)) {
+      throw new DomainError(
+        409,
+        'APPROVAL_REQUIRED',
+        'Cannot dismiss an overdue alert while the student remains CHECKED_OUT. Record Gate Check-In or Dual-Control Return Correction first.'
+      );
+    }
+    esc.status = 'RESOLVED';
+    esc.resolvedAt = new Date().toISOString();
+    esc.resolvedByName = user.fullName;
+    esc.resolutionNote = body.resolutionNote?.trim() || 'Resolved after verified return.';
+    this.appendAudit({
+      tenantId: user.tenantId,
+      actorType: 'USER',
+      actorId: user.id,
+      actorRole: user.role,
+      action: 'EXEAT_OVERDUE_RESOLVED',
+      entityType: 'EXEAT_ESCALATION',
+      entityId: esc.id,
+      correlationId,
+      reasonCode: 'OVERDUE_CLOSED',
+      beforeState: { status: esc.status },
+      afterState: { status: 'RESOLVED' },
+      sensitivityClass: 'SECURITY_AUDIT',
+      summary: `Overdue escalation for ${esc.referenceCode} resolved by ${user.fullName}.`,
+    });
+    return esc;
   }
 }
 
