@@ -140,7 +140,7 @@ export function DashboardView({
             · {session.tenant.timezone}
           </div>
           <h1 className="text-2xl lg:text-3xl font-semibold tracking-tight text-white">
-            Good afternoon, {session.tenant.name}
+            {greeting}, {session.tenant.name}
           </h1>
           <div className="text-xs text-slate-300 flex flex-wrap items-center gap-x-2 gap-y-1">
             <span>Active Role: {session.user.roleLabel}</span>
