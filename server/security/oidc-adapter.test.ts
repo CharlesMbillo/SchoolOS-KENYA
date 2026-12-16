@@ -54,6 +54,20 @@ test('loadOidcConfigFromEnv fails closed unless OIDC and DATABASE_URL are config
   assert.equal(valid?.issuerUrl, 'https://accounts.example.ke');
 });
 
+test('Vercel Preview does not treat NODE_ENV=production as a production OIDC environment', () => {
+  const preview = loadOidcConfigFromEnv({
+    NODE_ENV: 'production',
+    VERCEL_ENV: 'preview',
+    OIDC_ISSUER_URL: 'http://accounts.example.ke',
+    OIDC_CLIENT_ID: 'client-1',
+    OIDC_CLIENT_SECRET: 'secret-1',
+    OIDC_REDIRECT_URI: 'http://preview.example.ke/api/v1/auth/oidc/callback',
+    DATABASE_URL: 'postgres://user:pass@localhost:5432/db',
+  });
+
+  assert.equal(preview?.issuerUrl, 'http://accounts.example.ke');
+});
+
 test('OIDC adapter enforces PKCE state signing and cryptographic JWKS ID-token verification', async () => {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
     modulusLength: 2048,

@@ -3,17 +3,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createApiApp } from './server/app.ts';
+import { isProduction } from './server/security/auth-policy.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
-const isProduction = process.env.NODE_ENV === 'production';
+const productionRuntime = isProduction(process.env);
 
 async function startServer() {
   const app = createApiApp();
   let viteServer: import('vite').ViteDevServer | undefined;
 
   // Vite dev middleware or production static assets
-  if (!isProduction) {
+  if (!productionRuntime) {
     // HMR is disabled in AI Studio Cloud Run iframe; serve WebSocket-free /@vite/client runtime helpers
     app.get('/@vite/client', (_req, res) => {
       res.setHeader('Content-Type', 'application/javascript; charset=utf-8');

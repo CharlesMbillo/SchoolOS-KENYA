@@ -20,7 +20,11 @@ import {
   verifySessionToken,
 } from './store.ts';
 import type { RoleCode, SyntheticUser } from './types.ts';
-import { assertRuntimeSecurityConfig, isDemoAuthEnabled } from './security/auth-policy.ts';
+import {
+  assertRuntimeSecurityConfig,
+  isDemoAuthEnabled,
+  isProduction,
+} from './security/auth-policy.ts';
 import {
   loadOidcConfigFromEnv,
   OidcIdentityAdapter,
@@ -101,7 +105,7 @@ function sendDomainError(
 }
 
 export function createApiApp(): express.Express {
-  const isProd = process.env.NODE_ENV === 'production';
+  const isProd = isProduction(process.env);
   const oidcConfig = loadOidcConfigFromEnv(process.env);
   const oidcRuntime: { adapter: OidcIdentityAdapter; pool: Pool } | null = oidcConfig
     ? {

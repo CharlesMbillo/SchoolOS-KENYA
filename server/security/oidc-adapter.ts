@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { isProduction } from './auth-policy.ts';
 
 export interface OidcConfig {
   issuerUrl: string;
@@ -52,7 +53,7 @@ function isValidHttpUrl(raw: string | undefined, requireHttps: boolean): boolean
 export function loadOidcConfigFromEnv(
   env: Record<string, string | undefined> = process.env
 ): OidcConfig | null {
-  const isProd = env.NODE_ENV === 'production';
+  const isProd = isProduction(env);
   const issuerUrl = env.OIDC_ISSUER_URL?.trim();
   const clientId = env.OIDC_CLIENT_ID?.trim();
   const clientSecret = env.OIDC_CLIENT_SECRET?.trim();
